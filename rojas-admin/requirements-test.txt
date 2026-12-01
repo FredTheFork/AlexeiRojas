@@ -1,0 +1,2 @@
+# Optional browser QA only; not needed to run or deploy the Node app.
+playwright>=1.50,<2
