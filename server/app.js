@@ -8,14 +8,26 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { waitUntil } from '@vercel/functions';
-import { db, init, run, one, atomic, token, hash, passwordHash, checkPassword, encrypt, decrypt, audit, allowedOrigins } from './db.js';
+import { db, init, run, one, atomic, token, hash, passwordHash, checkPassword, encrypt, decrypt, audit, allowedOrigins, cleanEnv, configIssues } from './db.js';
 import { queueEvent, dispatch, worker, preferences, pushConfigured } from './notifications.js';
 
-const app=express(),prod=process.env.NODE_ENV==='production';
+const app=express(),prod=process.env.NODE_ENV==='production'||Boolean(process.env.VERCEL);
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public');
 app.set('trust proxy',1);app.disable('x-powered-by');
 app.use(helmet({contentSecurityPolicy:false,crossOriginEmbedderPolicy:false,hsts:prod?undefined:false,frameguard:prod?undefined:false}));
 app.use(express.json({limit:'40kb'}));
+app.get('/api/health',async(req,res)=>{
+ res.set('Cache-Control','no-store');
+ const issues=configIssues();
+ if(issues.length)return res.status(503).json({ok:false,issues,error:`Server setup incomplete: ${issues.join(' ')}`});
+ try{
+  await init();
+  await one('SELECT 1');
+  return res.json({ok:true,pushConfigured:pushConfigured()});
+ }catch(e){
+  return res.status(503).json({ok:false,error:e?.status?e.message:'Database connection failed. Check TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.'});
+ }
+});
 app.use('/api',async(req,res,next)=>{try{await init();res.set('Cache-Control','no-store');res.set('Vary','Cookie');next();}catch(e){next(e);}});
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res)).catch(next);
@@ -27,7 +39,8 @@ function origin(req){
  const received=req.get('origin');
  if(!received)throw fail(403,'This request must come from the website.');
  const configured=allowedOrigins();
- const allowed=configured.length?configured:[`http://${req.get('host')}`,`https://${req.get('host')}`];
+ const host=req.get('x-forwarded-host')||req.get('host');
+ const allowed=configured.length?configured:prod?[`https://${host}`]:[`http://${host}`,`https://${host}`];
  if(!allowed.includes(received))throw fail(403,'Request origin not allowed.');
 }
 async function limit(key,max,windowMs){const now=Date.now();const row=await one('INSERT INTO rate_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN expires_at<? THEN 1 ELSE count+1 END,expires_at=CASE WHEN expires_at<? THEN excluded.expires_at ELSE expires_at END RETURNING count',[hash(key),now+windowMs,now,now]);if(row.count>max)throw fail(429,'Too many attempts. Please try again later.');}
@@ -54,7 +67,6 @@ async function verifyMfa(admin,code){
  const changed=await run('UPDATE admins SET recovery_hashes=? WHERE id=1 AND recovery_hashes=?',[JSON.stringify(codes),admin.recovery_hashes]);return !!changed.rowsAffected;
 }
 
-app.get('/api/health',wrap(async(req,res)=>{await one('SELECT 1');res.json({ok:true});}));
 app.post('/api/auth/login',wrap(async(req,res)=>{
  origin(req);await limit(`login:${req.ip}`,10,15*60000);
  const {username,password,code}=z.object({username:z.string().max(100),password:z.string().max(300),code:z.string().max(100).optional()}).parse(req.body);
@@ -224,7 +236,7 @@ app.get('/api/admin/settings',protectedRoute(async(req,res)=>{
  ]);
  const kv=Object.fromEntries(settingsRes.rows.map(r=>[r.key,r.value]));
  const pref=JSON.parse(kv.preferences);
- res.json({preferences:pref,pushConfigured:pushConfigured(),publicKey:process.env.VAPID_PUBLIC_KEY||null,workerLastRun:kv.workerLastRun?Number(kv.workerLastRun):null,failedJobs:jobCounts.failed,pendingJobs:jobCounts.pending,devices:devicesRes.rows.map(({session_id,...d})=>({...d,current:session_id===req.session.id})),production:prod,scheduledWorker:process.env.SCHEDULED_WORKER==='true',emailConfigured:false});
+ res.json({preferences:pref,pushConfigured:pushConfigured(),publicKey:cleanEnv('VAPID_PUBLIC_KEY')||null,workerLastRun:kv.workerLastRun?Number(kv.workerLastRun):null,failedJobs:jobCounts.failed,pendingJobs:jobCounts.pending,devices:devicesRes.rows.map(({session_id,...d})=>({...d,current:session_id===req.session.id})),production:prod,scheduledWorker:cleanEnv('SCHEDULED_WORKER')==='true',emailConfigured:false});
 }));
 app.patch('/api/admin/settings',protectedRoute(async(req,res)=>{const pref=z.object({newEnquiries:z.boolean(),followUps:z.boolean(),dailySummary:z.boolean(),summaryHour:z.number().int().min(0).max(23),timezone:z.string().max(100)}).parse(req.body);try{new Intl.DateTimeFormat('en',{timeZone:pref.timezone});}catch{throw fail(400,'Choose a valid time zone.');}await run("UPDATE settings SET value=? WHERE key='preferences'",[JSON.stringify(pref)]);res.json({ok:true});}));
 app.post('/api/admin/push/subscribe',protectedRoute(async(req,res)=>{
@@ -239,7 +251,7 @@ app.post('/api/admin/push/test',protectedRoute(async(req,res)=>{const enabled=aw
 app.get('/api/admin/jobs',protectedRoute(async(req,res)=>{res.json((await run('SELECT id,state,attempts,last_error,created_at,completed_at FROM jobs ORDER BY created_at DESC LIMIT 100')).rows);}));
 app.post('/api/admin/jobs/retry',protectedRoute(async(req,res)=>{await run("UPDATE jobs SET state='pending',attempts=0,available_at=? WHERE state='failed'",[Date.now()]);res.json({ok:true});background();}));
 app.post('/api/admin/worker',protectedRoute(async(req,res)=>{res.json(await worker());}));
-app.get('/api/cron',wrap(async(req,res)=>{if(!process.env.CRON_SECRET||!exact(req.get('authorization'),`Bearer ${process.env.CRON_SECRET}`))throw fail(401,'Not authorised.');res.json(await worker());}));
+app.get('/api/cron',wrap(async(req,res)=>{const secret=cleanEnv('CRON_SECRET');if(!secret||!exact(req.get('authorization'),`Bearer ${secret}`))throw fail(401,'Not authorised.');res.json(await worker());}));
 
 app.use('/api',(req,res)=>res.status(404).json({error:'API route not found.'}));
 app.use('/assets',(req,res,next)=>{res.set('Cache-Control','public, max-age=31536000, immutable');next();});

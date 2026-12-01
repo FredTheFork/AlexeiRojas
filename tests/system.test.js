@@ -14,7 +14,7 @@ process.env.ADMIN_USERNAME='alexeir';
 process.env.CRON_SECRET='automated-test-secret';
 const keys=webpush.generateVAPIDKeys();process.env.VAPID_PUBLIC_KEY=keys.publicKey;process.env.VAPID_PRIVATE_KEY=keys.privateKey;
 const {default:app}=await import('../server/app.js');
-const {db,one,run,allowedOrigins}=await import('../server/db.js');
+const {db,one,run,allowedOrigins,cleanEnv,configIssues}=await import('../server/db.js');
 const {worker,dispatch}=await import('../server/notifications.js');
 let server,base,cookie,csrf,id,submissionId,secret,recovery,spareRecovery,thirdRecovery;
 const fakeSends=[];webpush.sendNotification=async(subscription,payload)=>{fakeSends.push(JSON.parse(payload));return {statusCode:201};};
@@ -121,18 +121,44 @@ test('owner can manually add mentoring clients directly in the PWA',async()=>{
  assert.ok(detail.activity.some(a=>a.body.includes('Added manually')));
 });
 
-test('origin configuration supports custom-domain transitions and Vercel production URL fallback',()=>{
- const prevOrigin=process.env.APP_ORIGIN,prevVercel=process.env.VERCEL_PROJECT_PRODUCTION_URL;
+test('origin configuration, env sanitisation, and Vercel health diagnostics prevent cold-start crashes',async()=>{
+ const saved={
+  APP_ORIGIN:process.env.APP_ORIGIN,
+  VERCEL:process.env.VERCEL,
+  TURSO_DATABASE_URL:process.env.TURSO_DATABASE_URL,
+  TURSO_AUTH_TOKEN:process.env.TURSO_AUTH_TOKEN,
+  ENCRYPTION_KEY:process.env.ENCRYPTION_KEY,
+ };
  try{
   delete process.env.APP_ORIGIN;
-  process.env.VERCEL_PROJECT_PRODUCTION_URL='alexei-rojas.vercel.app';
-  assert.deepEqual(allowedOrigins(),['https://alexei-rojas.vercel.app']);
-  process.env.APP_ORIGIN='https://alexeirojas.com/, https://www.alexeirojas.com ';
+  assert.deepEqual(allowedOrigins(),[]);
+  process.env.APP_ORIGIN='APP_ORIGIN="https://alexeirojas.com/, https://www.alexeirojas.com "';
   assert.deepEqual(allowedOrigins(),['https://alexeirojas.com','https://www.alexeirojas.com']);
+
+  process.env.ENCRYPTION_KEY='ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"';
+  assert.equal(cleanEnv('ENCRYPTION_KEY'),'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
+
+  process.env.VERCEL='1';
+  delete process.env.TURSO_DATABASE_URL;
+  delete process.env.TURSO_AUTH_TOKEN;
+  delete process.env.APP_ORIGIN;
+  const issues=configIssues();
+  assert.ok(issues.some(i=>i.includes('TURSO_DATABASE_URL')));
+  assert.ok(issues.some(i=>i.includes('TURSO_AUTH_TOKEN')));
+
+  const health=await fetch(base+'/api/health');
+  assert.equal(health.status,503);
+  const body=await health.json();
+  assert.equal(body.ok,false);
+  assert.ok(Array.isArray(body.issues)&&body.issues.length>=2);
  }finally{
-  if(prevOrigin===undefined)delete process.env.APP_ORIGIN;else process.env.APP_ORIGIN=prevOrigin;
-  if(prevVercel===undefined)delete process.env.VERCEL_PROJECT_PRODUCTION_URL;else process.env.VERCEL_PROJECT_PRODUCTION_URL=prevVercel;
+  for(const [k,v] of Object.entries(saved)){
+   if(v===undefined)delete process.env[k];else process.env[k]=v;
+  }
  }
+ const healthy=await fetch(base+'/api/health');
+ assert.equal(healthy.status,200);
+ assert.equal((await healthy.json()).ok,true);
 });
 
 test('public HTML is lightweight, pre-rendered and serves immutable optimized media',async()=>{
