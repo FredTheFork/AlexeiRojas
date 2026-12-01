@@ -1,4 +1,4 @@
-const CACHE='rojas-shell-v5';
+const CACHE='rojas-shell-v6';
 const SHELL=['/admin/','/admin/index.html','/admin/style.css','/admin/app.js','/admin/assets/body.ttf','/admin/assets/body-semibold.ttf','/admin/assets/body-bold.ttf','/admin/assets/display.ttf','/admin/assets/number.ttf','/admin/assets/icon-192.png','/admin/assets/icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL))));
 self.addEventListener('message',e=>{if(e.data?.type==='ACTIVATE_UPDATE')self.skipWaiting();});

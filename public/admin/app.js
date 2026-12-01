@@ -15,7 +15,7 @@ async function api(url,options={}){
  if(!navigator.onLine)throw new Error('You’re offline. Reconnect before reading or saving enquiries.');
  const headers={'Content-Type':'application/json',...(state.me?{'X-CSRF-Token':state.me.csrf}:{}),...options.headers};
  const res=await fetch('/api'+url,{credentials:'same-origin',cache:'no-store',...options,headers,body:options.body===undefined?undefined:JSON.stringify(options.body),signal:requestTimeout(25000)});
- let data;try{data=await res.json();}catch{throw new Error('The server could not be reached. Please try again.');}
+ let data;try{data=await res.json();}catch{throw new Error(`The server could not be reached (HTTP ${res.status}). Check /api/health.`);}
  if(!res.ok){if(res.status===401&&url!=='/auth/login'){state.me=null;state.items=[];state.detail=null;state.noteDraft='';state.draftFor=null;state.notifications=[];renderLogin();}const err=new Error(data.error||'Something went wrong.');err.status=res.status;throw err;}return data;
 }
 const dt=(value,options={})=>value?new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',...options}).format(new Date(Number(value))):'—';
@@ -194,4 +194,4 @@ document.addEventListener('submit',async event=>{
 });
 function updateCounts(){const nav=$('.sidebar nav [data-nav=inbox]');if(nav){let badge=$('.nav-count',nav);if(state.counts.unread){if(!badge){badge=document.createElement('span');badge.className='nav-count';nav.append(badge);}badge.textContent=state.counts.unread;}else badge?.remove();}if(navigator.setAppBadge)navigator.setAppBadge(Number(state.counts.unread)||0).catch(()=>{});}
 function startRefresh(){clearInterval(window.refreshTimer);window.refreshTimer=setInterval(()=>{if(!document.hidden&&navigator.onLine&&state.me&&!current().id&&current().page!=='settings'&&!state.loading)loadInbox().catch(()=>{if($('#sync-text'))$('#sync-text').textContent='Sync paused';});else if(!document.hidden&&navigator.onLine&&state.me)loadNotifications(false).catch(()=>{});},20000);}
-(async()=>{registerWorker();try{state.me=await api('/auth/me');state.settings=await api('/admin/settings');renderShell();await route();startRefresh();}catch(e){if(!state.me)renderLogin(e.status===401?'':navigator.onLine?'Unable to reach your workspace. Please try again.':'You’re offline. Reconnect to sign in.');}})();
+(async()=>{registerWorker();try{state.me=await api('/auth/me');state.settings=await api('/admin/settings');renderShell();await route();startRefresh();}catch(e){if(!state.me)renderLogin(e.status===401?'':e.status===503?e.message:navigator.onLine?'Unable to reach your workspace. Please try again.':'You’re offline. Reconnect to sign in.');}})();

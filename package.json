@@ -10,7 +10,7 @@
     "setup": "node scripts/setup.js",
     "generate-secrets": "node scripts/generate-secrets.js",
     "seed:demo": "node scripts/seed-demo.js",
-    "check": "node --check server/app.js && node --check server/db.js && node --check public/admin/app.js",
+    "check": "node --check api/index.js && node --check server/app.js && node --check server/db.js && node --check server/notifications.js && node --check public/admin/app.js",
     "test": "node --test tests/*.test.js",
     "backup": "node scripts/backup.js",
     "restore": "node scripts/restore.js",

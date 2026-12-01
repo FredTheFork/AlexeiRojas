@@ -1,39 +1,98 @@
 import 'dotenv/config';
-import { createClient } from '@libsql/client';
+import { createClient as createWebClient } from '@libsql/client/web';
 import { randomBytes, scryptSync, timingSafeEqual, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
 import fs from 'node:fs';
 
-const production = process.env.NODE_ENV === 'production';
 export const SCHEMA_VERSION = '1';
 
+export function cleanEnv(name) {
+  let v = (process.env[name] || '').trim();
+  if (v.startsWith(`${name}=`)) v = v.slice(name.length + 1).trim();
+  return v.replace(/^(['"])([\s\S]*)\1$/, '$2').trim();
+}
+
 export function allowedOrigins() {
-  const raw = process.env.APP_ORIGIN
-    ? process.env.APP_ORIGIN.split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean)
-    : process.env.VERCEL_PROJECT_PRODUCTION_URL
-      ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`]
-      : [];
-  return [...new Set(raw)];
+  const appOrigin = cleanEnv('APP_ORIGIN');
+  if (!appOrigin) return [];
+  return [...new Set(appOrigin.split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean))];
 }
 
-if (production) {
+export function configIssues() {
+  const production = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  if (!production) return [];
+  const issues = [];
+  const dbUrl = cleanEnv('TURSO_DATABASE_URL');
+  const dbToken = cleanEnv('TURSO_AUTH_TOKEN');
+  const encKey = cleanEnv('ENCRYPTION_KEY');
+  const cronSecret = cleanEnv('CRON_SECRET');
   const origins = allowedOrigins();
-  if (!process.env.TURSO_DATABASE_URL || !origins.length || !process.env.ENCRYPTION_KEY || !process.env.CRON_SECRET || !process.env.VAPID_PRIVATE_KEY || !process.env.VAPID_PUBLIC_KEY) {
-    throw new Error('Production configuration incomplete. See DEPLOYMENT.md.');
+
+  if (!dbUrl) issues.push('TURSO_DATABASE_URL is missing.');
+  else if (!/^(libsql|https|wss):\/\//i.test(dbUrl)) issues.push('TURSO_DATABASE_URL must start with libsql:// or https://.');
+
+  if (!dbToken) issues.push('TURSO_AUTH_TOKEN is missing.');
+
+  if (!encKey) issues.push('ENCRYPTION_KEY is missing.');
+  else if (!/^[0-9a-f]{64}$/i.test(encKey)) issues.push('ENCRYPTION_KEY must be 64 hex characters.');
+
+  if (!cronSecret) issues.push('CRON_SECRET is missing.');
+  else if (cronSecret.length < 16) issues.push('CRON_SECRET must be at least 16 characters.');
+
+  if (origins.length && !origins.every(o => /^https:\/\/[^/]+$/i.test(o))) {
+    issues.push('APP_ORIGIN must be an https:// origin without a path or trailing slash.');
   }
-  if (!process.env.ADMIN_INITIAL_PASSWORD || process.env.ADMIN_INITIAL_PASSWORD.length < 14 || process.env.ADMIN_INITIAL_PASSWORD.toLowerCase().includes('password')) {
-    throw new Error('Set a unique ADMIN_INITIAL_PASSWORD of at least 14 characters before production deployment.');
-  }
-  if (!/^libsql:\/\//.test(process.env.TURSO_DATABASE_URL) || !process.env.TURSO_AUTH_TOKEN || !origins.every(o => /^https:\/\/[^/]+$/.test(o)) || !/^[0-9a-f]{64}$/i.test(process.env.ENCRYPTION_KEY) || process.env.CRON_SECRET.length < 32) {
-    throw new Error('Invalid production credentials, HTTPS origin, database URL or encryption key. See DEPLOYMENT.md.');
-  }
+  return issues;
 }
 
-if (!process.env.TURSO_DATABASE_URL) fs.mkdirSync('data', { recursive: true });
+const configError = message => Object.assign(new Error(message), { status: 503 });
 
-export const db = createClient({
-  url: process.env.TURSO_DATABASE_URL || 'file:data/rojas.db',
-  authToken: process.env.TURSO_AUTH_TOKEN,
-});
+let clientInstance;
+let clientKey;
+
+async function getClient() {
+  const remoteUrl = cleanEnv('TURSO_DATABASE_URL');
+  const authToken = cleanEnv('TURSO_AUTH_TOKEN');
+  const url = remoteUrl || 'file:data/rojas.db';
+  const nextKey = `${url}|${authToken}`;
+
+  if (clientInstance && clientKey === nextKey) return clientInstance;
+
+  if (/^(libsql|https?|wss?):\/\//i.test(url)) {
+    clientInstance = createWebClient({ url, authToken: authToken || undefined });
+    clientKey = nextKey;
+    return clientInstance;
+  }
+
+  if (process.env.VERCEL) {
+    throw configError('Server setup incomplete: set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in Vercel Environment Variables, then redeploy.');
+  }
+
+  fs.mkdirSync('data', { recursive: true });
+  const { createClient: createLocalClient } = await import('@libsql/client');
+  clientInstance = createLocalClient({ url, authToken: authToken || undefined });
+  clientKey = nextKey;
+  return clientInstance;
+}
+
+export const db = {
+  async execute(...args) {
+    return (await getClient()).execute(...args);
+  },
+  async batch(...args) {
+    return (await getClient()).batch(...args);
+  },
+  async transaction(...args) {
+    return (await getClient()).transaction(...args);
+  },
+  close() {
+    if (clientInstance) {
+      try { clientInstance.close(); } catch {}
+      clientInstance = null;
+      clientKey = null;
+    }
+    initialized = null;
+  },
+};
 
 export const hash = v => createHash('sha256').update(v).digest('hex');
 export const token = () => randomBytes(32).toString('base64url');
@@ -49,7 +108,7 @@ export function checkPassword(password, stored) {
     return false;
   }
 }
-const key = () => Buffer.from(process.env.ENCRYPTION_KEY || hash('local-development-only-encryption-key'), 'hex');
+const key = () => Buffer.from(cleanEnv('ENCRYPTION_KEY') || hash('local-development-only-encryption-key'), 'hex');
 export function encrypt(value) {
   const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key(), iv);
   const data = Buffer.concat([c.update(value, 'utf8'), c.final()]);
@@ -85,41 +144,61 @@ export function init() {
 }
 
 async function migrate() {
-  try {
-    const state = await one(
-      "SELECT (SELECT value FROM settings WHERE key='schema_version') AS v, (SELECT count(*) FROM admins WHERE id=1) AS has_admin"
-    );
-    if (state && state.v === SCHEMA_VERSION && Number(state.has_admin) === 1) return;
-  } catch {
-    // Tables do not exist yet on a fresh database; fall through to create schema.
+  const issues = configIssues();
+  if (issues.length) {
+    throw configError(`Server setup incomplete (${issues.join(' ')}) Add missing variables in Vercel Settings -> Environment Variables and redeploy.`);
   }
 
-  await db.batch([
-    `CREATE TABLE IF NOT EXISTS admins(id INTEGER PRIMARY KEY CHECK(id=1),username TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,mfa_secret TEXT,mfa_pending TEXT,mfa_step INTEGER DEFAULT -1,recovery_hashes TEXT DEFAULT '[]',created_at INTEGER NOT NULL)`,
-    `CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,csrf TEXT NOT NULL,created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,last_seen INTEGER NOT NULL,label TEXT NOT NULL,mfa_ok INTEGER DEFAULT 0)`,
-    `CREATE TABLE IF NOT EXISTS rate_limits(key TEXT PRIMARY KEY,count INTEGER NOT NULL,expires_at INTEGER NOT NULL)`,
-    `CREATE TABLE IF NOT EXISTS enquiries(id TEXT PRIMARY KEY,submission_id TEXT UNIQUE NOT NULL,submission_hash TEXT NOT NULL,type TEXT NOT NULL,category TEXT NOT NULL,name TEXT NOT NULL,email TEXT NOT NULL,organisation TEXT NOT NULL DEFAULT '',message TEXT NOT NULL DEFAULT '',fields TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'new',unread INTEGER NOT NULL DEFAULT 1,archived INTEGER NOT NULL DEFAULT 0,outcome TEXT NOT NULL DEFAULT '',follow_up INTEGER,reminder_for INTEGER,version INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)`,
-    `CREATE INDEX IF NOT EXISTS enquiries_created ON enquiries(created_at DESC)`,
-    `CREATE INDEX IF NOT EXISTS enquiries_follow ON enquiries(follow_up)`,
-    `CREATE TABLE IF NOT EXISTS activity(id TEXT PRIMARY KEY,enquiry_id TEXT NOT NULL,kind TEXT NOT NULL,body TEXT NOT NULL,created_at INTEGER NOT NULL)`,
-    `CREATE INDEX IF NOT EXISTS activity_enquiry ON activity(enquiry_id,created_at)`,
-    `CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY,event_key TEXT UNIQUE NOT NULL,enquiry_id TEXT,title TEXT NOT NULL,body TEXT NOT NULL,url TEXT NOT NULL,kind TEXT NOT NULL,read_at INTEGER,created_at INTEGER NOT NULL)`,
-    `CREATE TABLE IF NOT EXISTS subscriptions(id TEXT PRIMARY KEY,endpoint TEXT UNIQUE NOT NULL,payload TEXT NOT NULL,label TEXT NOT NULL,created_at INTEGER NOT NULL,last_success INTEGER,last_error TEXT,enabled INTEGER NOT NULL DEFAULT 1,session_id TEXT NOT NULL)`,
-    `CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,event_key TEXT UNIQUE NOT NULL,enquiry_id TEXT,subscription_id TEXT NOT NULL,payload TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'pending',attempts INTEGER NOT NULL DEFAULT 0,available_at INTEGER NOT NULL,locked_until INTEGER,last_error TEXT,created_at INTEGER NOT NULL,completed_at INTEGER)`,
-    `CREATE INDEX IF NOT EXISTS jobs_pending ON jobs(state,available_at)`,
-    `CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)`,
-    `CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY,action TEXT NOT NULL,created_at INTEGER NOT NULL)`,
-    `INSERT OR IGNORE INTO settings(key,value) VALUES('preferences','{"newEnquiries":true,"followUps":true,"dailySummary":false,"summaryHour":8,"timezone":"Europe/London"}')`,
-    `INSERT INTO settings(key,value) VALUES('schema_version','${SCHEMA_VERSION}') ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
-  ], 'write');
+  try {
+    try {
+      const state = await one(
+        "SELECT (SELECT value FROM settings WHERE key='schema_version') AS v, (SELECT count(*) FROM admins WHERE id=1) AS has_admin"
+      );
+      if (state && state.v === SCHEMA_VERSION && Number(state.has_admin) === 1) return;
+    } catch (probeErr) {
+      const msg = String(probeErr?.message || '');
+      if (/401|403|unauthori|forbidden|jwt|token|invalid url|enotfound|fetch failed/i.test(msg)) {
+        throw probeErr;
+      }
+      // Otherwise tables do not exist yet on a fresh database; proceed to create schema.
+    }
 
-  const existingAdmin = await one('SELECT id FROM admins WHERE id=1');
-  if (!existingAdmin) {
-    await run('INSERT OR IGNORE INTO admins(id,username,password_hash,created_at) VALUES(1,?,?,?)', [
-      process.env.ADMIN_USERNAME || 'alexeir',
-      passwordHash(process.env.ADMIN_INITIAL_PASSWORD || 'password'),
-      Date.now(),
-    ]);
+    await db.batch([
+      `CREATE TABLE IF NOT EXISTS admins(id INTEGER PRIMARY KEY CHECK(id=1),username TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,mfa_secret TEXT,mfa_pending TEXT,mfa_step INTEGER DEFAULT -1,recovery_hashes TEXT DEFAULT '[]',created_at INTEGER NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,csrf TEXT NOT NULL,created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,last_seen INTEGER NOT NULL,label TEXT NOT NULL,mfa_ok INTEGER DEFAULT 0)`,
+      `CREATE TABLE IF NOT EXISTS rate_limits(key TEXT PRIMARY KEY,count INTEGER NOT NULL,expires_at INTEGER NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS enquiries(id TEXT PRIMARY KEY,submission_id TEXT UNIQUE NOT NULL,submission_hash TEXT NOT NULL,type TEXT NOT NULL,category TEXT NOT NULL,name TEXT NOT NULL,email TEXT NOT NULL,organisation TEXT NOT NULL DEFAULT '',message TEXT NOT NULL DEFAULT '',fields TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'new',unread INTEGER NOT NULL DEFAULT 1,archived INTEGER NOT NULL DEFAULT 0,outcome TEXT NOT NULL DEFAULT '',follow_up INTEGER,reminder_for INTEGER,version INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)`,
+      `CREATE INDEX IF NOT EXISTS enquiries_created ON enquiries(created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS enquiries_follow ON enquiries(follow_up)`,
+      `CREATE TABLE IF NOT EXISTS activity(id TEXT PRIMARY KEY,enquiry_id TEXT NOT NULL,kind TEXT NOT NULL,body TEXT NOT NULL,created_at INTEGER NOT NULL)`,
+      `CREATE INDEX IF NOT EXISTS activity_enquiry ON activity(enquiry_id,created_at)`,
+      `CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY,event_key TEXT UNIQUE NOT NULL,enquiry_id TEXT,title TEXT NOT NULL,body TEXT NOT NULL,url TEXT NOT NULL,kind TEXT NOT NULL,read_at INTEGER,created_at INTEGER NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS subscriptions(id TEXT PRIMARY KEY,endpoint TEXT UNIQUE NOT NULL,payload TEXT NOT NULL,label TEXT NOT NULL,created_at INTEGER NOT NULL,last_success INTEGER,last_error TEXT,enabled INTEGER NOT NULL DEFAULT 1,session_id TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,event_key TEXT UNIQUE NOT NULL,enquiry_id TEXT,subscription_id TEXT NOT NULL,payload TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'pending',attempts INTEGER NOT NULL DEFAULT 0,available_at INTEGER NOT NULL,locked_until INTEGER,last_error TEXT,created_at INTEGER NOT NULL,completed_at INTEGER)`,
+      `CREATE INDEX IF NOT EXISTS jobs_pending ON jobs(state,available_at)`,
+      `CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY,action TEXT NOT NULL,created_at INTEGER NOT NULL)`,
+      `INSERT OR IGNORE INTO settings(key,value) VALUES('preferences','{"newEnquiries":true,"followUps":true,"dailySummary":false,"summaryHour":8,"timezone":"Europe/London"}')`,
+      `INSERT INTO settings(key,value) VALUES('schema_version','${SCHEMA_VERSION}') ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+    ], 'write');
+
+    const existingAdmin = await one('SELECT id FROM admins WHERE id=1');
+    if (!existingAdmin) {
+      const production = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+      const initialPass = cleanEnv('ADMIN_INITIAL_PASSWORD');
+      if (production && (!initialPass || initialPass.length < 12 || initialPass.toLowerCase() === 'password')) {
+        throw configError('Set ADMIN_INITIAL_PASSWORD (at least 12 characters, not "password") in Vercel Environment Variables and redeploy.');
+      }
+      await run('INSERT OR IGNORE INTO admins(id,username,password_hash,created_at) VALUES(1,?,?,?)', [
+        cleanEnv('ADMIN_USERNAME') || 'alexeir',
+        passwordHash(initialPass || 'password'),
+        Date.now(),
+      ]);
+    }
+  } catch (err) {
+    if (err?.status) throw err;
+    console.error('db_init_failed', err?.message || err);
+    throw configError('Database connection failed. Verify TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in Vercel Environment Variables and redeploy.');
   }
 }
 
