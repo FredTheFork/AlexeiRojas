@@ -1,31 +1,33 @@
 {
   "pack": "Alexéi Rojas website — single-file pack for Claude",
+  "design": "Floodlight (dark-first, signal red, outline numerals, hairline grid)",
   "generatedFrom": {
     "repository": "FredTheFork/AlexeiRojas",
     "branch": "main",
-    "commit": "768a8e94e1cf2c14199072cc48d75d3970e361b1"
+    "commit": "46e8c3bce6e37ebcc3aadf8b221a669f46cf5aa9",
+    "note": "commit of the working tree when the pack was last regenerated"
   },
   "files": [
     {
       "file": "01-DESIGN-SYSTEM-AND-RULES.md",
       "description": "Design system, brand, tokens, every component, rules",
-      "bytes": 36702,
-      "sha256": "f41ced4a655107287d508d8a58599321186863b978e30145e89fa9de3a1255a7",
-      "codeBlocks": 16
+      "bytes": 39333,
+      "sha256": "f729bc50bf4c6833486fdd6221aeadd38ba63ea5e82164fa01d653355248069b",
+      "codeBlocks": 17
     },
     {
       "file": "02-PUBLIC-SITE-MARKUP.md",
       "description": "Shell, header, footer, nine pages, complete public/index.html",
-      "bytes": 49591,
-      "sha256": "2ee728afe4e6024c5a7bb384206cad20e689047e3924335875095cdd75d07f31",
+      "bytes": 49820,
+      "sha256": "099ca4215a2d4b4a3ed5694e9eb008b440f32f9df8a11127db47fb5470ef5347",
       "codeBlocks": 13
     },
     {
       "file": "03-PUBLIC-SITE-STYLES.md",
-      "description": "The complete public stylesheet",
-      "bytes": 40489,
-      "sha256": "a6cbeb11b03e7c2d96a4ab7535a56831e810f948a349c5a020b7f1170ac4e94c",
-      "codeBlocks": 20
+      "description": "The complete public stylesheet (Floodlight, as shipped)",
+      "bytes": 60559,
+      "sha256": "31a5a3cc66b02c6a8c1d7e87b70cdca8125b9fa52759690b05f6b83af2cac680",
+      "codeBlocks": 32
     },
     {
       "file": "04-PUBLIC-SITE-CODE.md",
@@ -37,18 +39,23 @@
     {
       "file": "05-PLATFORM-ADMIN-AND-DEPLOYMENT.md",
       "description": "Admin PWA, service worker, API, database, config, inventory, docs",
-      "bytes": 258893,
-      "sha256": "b6bf6b8ed99d2f8b9cab215d06dbc9d59c78ecc2065c539a4d7236ce0b1d702e",
-      "codeBlocks": 47
+      "bytes": 258951,
+      "sha256": "7162311467cd8495c4ff0b10f9df0547bf926f55aff7335d8cf2d2d8eebf0d1a",
+      "codeBlocks": 34
     },
     {
       "file": "README.md",
       "description": "This guide",
-      "bytes": 4736,
-      "sha256": "937979a59bfdf6bbf499d944a9c22aeb900c737e7988ca616673650cc77066fa",
+      "bytes": 5146,
+      "sha256": "06e8fc20508b86ad14598fdd9c1eefc3bd7daf3331b7c0aa20794188e64e8f55",
       "codeBlocks": 0
     }
   ],
+  "totals": {
+    "bytes": 455948,
+    "codeBlocks": 102,
+    "files": 6
+  },
   "sourceMap": {
     "public/index.html": "02-PUBLIC-SITE-MARKUP.md §2.12 (markers __PACK_PUBLIC_CSS__ / __PACK_PUBLIC_JS__)",
     "public/index.html#style": "03-PUBLIC-SITE-STYLES.md §3.1",
@@ -82,10 +89,5 @@
     "public/admin/assets/licenses/*": "05-PLATFORM-ADMIN-AND-DEPLOYMENT.md §5.11",
     "public/assets/media/* (images, video, svg)": "inventory: 05-PLATFORM-ADMIN-AND-DEPLOYMENT.md §5.9",
     "public/admin/assets/* (fonts, icons)": "inventory: 05-PLATFORM-ADMIN-AND-DEPLOYMENT.md §5.9"
-  },
-  "totals": {
-    "bytes": 432550,
-    "codeBlocks": 102,
-    "files": 6
   }
 }

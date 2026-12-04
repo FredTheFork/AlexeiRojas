@@ -201,31 +201,38 @@ is written "Alexéi Rojas Fedorushchenko".
 
 The entire public site is themed by CSS custom properties declared on `:root` in
 `public/index.html` (file 03 §3.1). Every component reads these variables, so a
-redesign can start here. This is the exact current declaration, formatted:
+redesign can start here. This is the exact current declaration, formatted — the
+shipped **Floodlight** palette:
 
 ```css
 :root {
   /* Asset token */
   --gr: url("/assets/media/grass.jpg");     /* pitch-grass texture (declared, not yet used by a rule) */
 
-  /* Light theme surfaces */
-  --bg: #F3F1EC;   /* page background — warm paper */
-  --fg: #0E1011;   /* primary ink — near black */
-  --mu: #5C5D59;   /* muted text — warm grey */
-  --ln: #D8D5CC;   /* hairline rules and borders */
-  --cd: #EAE7DF;   /* card / inset surface */
+  /* Dark theme surfaces — the default */
+  --bg: #0b0b0c;   /* page background — warm near-black */
+  --fg: #f1ede6;   /* primary ink — warm off-white */
+  --mu: #a9a7a0;   /* muted text — warm grey */
+  --ln: #26262a;   /* hairline rules and borders */
+  --cd: #141416;   /* card / inset surface */
 
   /* Accents and action */
-  --ac: #C5321A;   /* accent — the brick red used for numbers, hovers, marks */
-  --ab: #C5321A;   /* accent background for primary buttons */
-  --er: #B3261E;   /* error red */
+  --ac: #ff6a47;   /* accent — signal red used for numerals, hovers, marks */
+  --ab: #ff5a36;   /* stronger signal red, for small text that must clear AA */
+  --oa: #0b0b0c;   /* ink that sits on the accent */
+  --er: #ff8a7a;   /* error red */
 
-  /* Dark "band" surfaces (hero, career band, footer) */
-  --bd: #0E1011;   /* band background */
-  --bt: #F3F1EC;   /* band text */
-  --bm: #A3A29C;   /* band muted text */
-  --bl: #2B2D2F;   /* band hairline */
-  --bc: #181A1C;   /* band card surface */
+  /* Paper "band" surfaces — the inverse of the page */
+  --bd: #ece8df;   /* band background — paper */
+  --bt: #0d0d0e;   /* band text */
+  --bm: #55554f;   /* band muted text */
+  --bl: #cfcac0;   /* band hairline */
+  --bc: #e2ddd2;   /* band card surface */
+  --bac: #b52e18;  /* band accent (one step darker so it passes AA on band cards) */
+  --bai: #ffffff;  /* ink that sits on the band accent */
+
+  /* Outline numerals */
+  --nr: #f1ede6;   /* the ring colour for outline numerals (flips per surface) */
 
   /* Space scale */
   --s1: 8px;
@@ -239,57 +246,67 @@ redesign can start here. This is the exact current declaration, formatted:
   --fd: "Big Shoulders Display", Impact, "Arial Narrow", sans-serif;  /* display */
   --fb: "Hanken Grotesk", system-ui, sans-serif;                       /* body */
 
-  /* Layout constant (redeclared later in the same stylesheet — see the note) */
-  --header-height: 116px; /* then 64px at >=1200px */
-
   box-sizing: border-box;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
-  color-scheme: light;
+  color-scheme: dark;
 }
 ```
 
-**How the dark bands re-map the palette.** The hero, the career band and the footer
-are `.hero`, `.band`, `.ft`. They do not use a different stylesheet; they simply
-re-declare the same variable names on themselves, so every nested component flips
-its colours automatically:
+**The default is dark.** A browser in light mode gets the paper palette through
+`@media (prefers-color-scheme: light)`. Both explicit overrides exist too, so a future
+toggle can pin either palette:
 
 ```css
-.hero, .band, .ft {
-  --bg: var(--bd);   /* the band's own background is now the dark surface */
-  --fg: var(--bt);
-  --mu: var(--bm);
-  --ln: var(--bl);
-  --cd: var(--bc);
-  --ac: #FF7A5C;     /* a lighter coral accent, for contrast on dark */
-  background: var(--bg);
-  color: var(--fg);
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { /* paper values */ }
 }
+:root[data-theme="dark"]  { /* dark values, restated */ }
+:root[data-theme="light"] { /* paper values, restated */ }
+```
+
+In light mode every token flips: `--bg: #f3f1ec`, `--fg: #0e1011`, `--mu: #5c5d59`,
+`--ln: #d8d5cc`, `--cd: #eae7df`, `--ac/--ab: #b52e18`, `--oa: #ffffff`,
+`--er: #b3261e`, `--bd: #0e1011`, `--bt: #f3f1ec`, `--bm: #a3a29c`, `--bl: #2b2d2f`,
+`--bc: #181a1c`, `--bac: #ff7a5c`, `--bai: #0b0b0c`, `--nr: #0e1011`. Note
+`color-scheme` flips too, so form controls and scrollbars match.
+
+**How the two remapped scopes work.** `.hero` and `.ft` are always dark; `.band` is
+always the inverse of the page. They do not use a different stylesheet — they
+re-declare the same variable names on themselves, so every nested component flips
+automatically:
+
+```css
+.hero, .ft { --bg: #0b0b0c; --fg: #f1ede6; --mu: #a9a7a0; --ln: #26262a;
+             --cd: #141416; --ac: #ff6a47; --ab: #ff5a36; --oa: #0b0b0c;
+             --er: #ff8a7a; --nr: #f1ede6; }
+
+.band { --bg: var(--bd); --fg: var(--bt); --mu: var(--bm); --ln: var(--bl);
+        --cd: var(--bc); --ac: var(--bac); --ab: var(--bac); --oa: var(--bai);
+        --nr: var(--bt); }
 ```
 
 That trick is the heart of the design system: **components are written once against
 `--bg/--fg/--mu/--ln/--cd/--ac` and they work on paper and on dark automatically.**
-If you redesign the palette, keep that contract and define both light and dark values.
 
-**Dark mode.** There is a full dark theme. It is applied two ways, both by re-declaring
-the same tokens:
+> **Legacy (pre-Floodlight).** The default used to be light, with
+> `--bg: #F3F1EC`, `--fg: #0E1011`, `--ac: #C5321A`, and a shared dark set
+> (`--bd: #0E1011`, `--bt: #F3F1EC`, `--bm: #A3A29C`, `--bl: #2B2D2F`,
+> `--bc: #181A1C`) applied to `.hero`, `.band` **and** `.ft` together. If a
+> reference file still shows those values, it describes the previous design.
 
-```css
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { /* dark values */ }
-}
-:root[data-theme="dark"] { /* identical dark values, for a manual override */ }
-```
+**Colours in use (complete list).** Public site: `#0b0b0c`, `#f1ede6`, `#a9a7a0`,
+`#26262a`, `#141416`, `#ff6a47`, `#ff5a36`, `#ff8a7a`, `#ece8df`, `#0d0d0e`,
+`#55554f`, `#cfcac0`, `#e2ddd2`, `#b52e18`, `#ffffff`, `#f3f1ec`, `#0e1011`,
+`#5c5d59`, `#d8d5cc`, `#eae7df`, `#b3261e`, `#a3a29c`, `#2b2d2f`, `#181a1c`,
+`#ff7a5c`, `#173a1c` (the video letterbox behind the ROJAS mask). Admin app: its own
+palette of 64 values (see file 05 §5.4) led by `#F3F1EC` paper, `#171A1C` ink,
+`#C5321A` red, `#3F6752` green.
 
-Note: `data-theme` is supported by the stylesheet but no script sets it today. Also
-note `color-scheme` flips to `dark` so form controls and scrollbars match.
-
-**Colours in use (complete list).** Public site: `#F3F1EC`, `#0E1011`, `#5C5D59`,
-`#D8D5CC`, `#EAE7DF`, `#C5321A`, `#B3261E`, `#EDEAE3`, `#A3A29C`, `#2B2D2F`,
-`#181A1C`, `#171A1C`, `#202326`, `#FF7A5C`, `#FF8A7A`, `#FFFFFF`, `#173A1C` (the
-video letterbox behind the ROJAS mask). Admin app: its own palette of 64 values
-(see file 05 §5.4) led by `#F3F1EC` paper, `#171A1C` ink, `#C5321A` red, `#3F6752`
-green.
+**Contrast.** Every text pair in every mode clears WCAG AA (4.5:1): body ink is
+16.9:1, muted text 8.2:1 (dark) and 5.9:1 (light), and accent text 6.9:1 on the dark
+page. The paper accent is `#b52e18` rather than `#c5321a` because `#c5321a` reaches
+only 4.42:1 on the light card surface; `#b52e18` reaches 5.04:1.
 
 **Fonts.** Two families, both self-hosted for the admin app and loaded from Google
 Fonts for the public site:
@@ -394,11 +411,11 @@ hidden), adds 72 px vertical padding and a 112 px top margin.
 |---|---|
 | `.g2` | `repeat(auto-fit, minmax(min(100%, 320px), 1fr))`, 24 px gap |
 | `.g3` | `repeat(auto-fit, minmax(min(100%, 300px), 1fr))`, 24 px gap |
-| `.gl` | gallery: `repeat(auto-fill, minmax(min(100%, 240px), 1fr))`, 16 px gap |
+| `.gl` | gallery: four fixed columns with a 2 × 2 lead frame and `grid-auto-flow: dense`; two columns below 820 px |
 | `.ix` | fixed two-column intro: `minmax(0, 5fr) minmax(0, 6fr)`, 72 px gap; stacks below 820 px |
 | `.ph1` | page hero: text column + 380 px portrait, aligned to the bottom; stacks below 820 px |
 | `.tl` | timeline rows: `150px | 1fr | 300px` (the third column only when a photo exists); `.tl.sm` uses `130px | 1fr` |
-| `.pr` | press rows: `180px | 1fr | auto`; stacks below 700 px |
+| `.pr` | press rows: `180px | 1fr | auto`; below 700 px the meta line and arrow share row one and the headline wraps beneath |
 | `.fg` | footer: two equal columns; stacks below 700 px |
 | `.fn` | footer links: CSS `columns: 2` |
 
@@ -409,14 +426,19 @@ All grid children are forced to `min-width: 0` so long words cannot blow the gri
 
 `.row` is the button cluster: flex, wraps, 16 px gap, 24 px top margin.
 
-`.btn` is a 44 px minimum-height pill: `border-radius: 999px`, 24 px horizontal
-padding, 1 px border, `font: 600 15px`. Three variants:
+`.btn` is a 48 px minimum-height pill: `border-radius: 999px`, 26 px horizontal
+padding, 1 px border, `font: 700 13px` uppercase with .08em tracking. Three variants:
 
-- **filled** (default) — `--ab` background, white text (used by "Book me to speak")
-- **`.o` outline** — transparent with `--fg` border and text, inverts on hover
-- **`.g` with arrow** — appends a `\2192` arrow after the label
+- **filled** (default) — `--fg` background with `--bg` text, so it inverts with the
+  theme; hovers to `--ab` red with `--bai` ink, and lifts 2 px
+- **`.o` outline** — transparent with a `--fg` (38% mixed) border; hovers to the same
+  red fill
+- **`.g` with arrow** — appends a `\2192` arrow inside a 28 px circular chip that
+  inverts on hover
 
-On dark bands the same classes invert automatically because they read `--ab`/`--fg`.
+The filled button deliberately paints with *ink* rather than a fixed accent: a
+hard-coded red fill cannot follow a theme, and on paper it would clash with the
+band's own accent.
 
 
 ---
@@ -704,9 +726,10 @@ preserve:
   `AL` map in file 04 and inline in the pre-rendered HTML); purely decorative art
   (wordmark, cut-out, giant footer wordmark) is `aria-hidden="true"` with `alt=""`.
 - **Reduced motion** — see §1.9.
-- **Contrast** — body ink on paper is ~17:1; muted grey `#5C5D59` on `#F3F1EC` is
-  ~6.5:1; white on `#C5321A` is ~5.6:1. If you change the accent, check white-on-accent
-  stays ≥ 4.5:1 for 15 px button text.
+- **Contrast** — every text pair clears 4.5:1 in all four theme modes. Body ink is
+  16.9:1 (dark) and 16.9:1 (paper); muted text 8.2:1 / 5.9:1; accent text 6.9:1 on
+  the dark page and 5.0:1 on paper cards. If you change the accent, re-check accent
+  text on both the page and the card surfaces.
 - **Language** — `<html lang="en">`.
 
 The admin app additionally has a skip link, `role="status"` toasts, a native
@@ -718,27 +741,39 @@ controls and an explicit `prefers-reduced-motion` block.
 
 # §1.11 — Dark mode in full
 
-The public stylesheet ships a complete dark theme. These are the exact values:
+**Dark is the default.** A visitor with no preference gets the near-black page; a
+light-mode OS gets the paper page. These are the exact values, in source order:
 
 ```css
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0E1011;   --fg: #EDEAE3;   --mu: #A3A29C;   --ln: #2B2D2F;
-    --cd: #181A1C;   --ac: #FF7A5C;   --bd: #171A1C;   --bc: #202326;
-    --er: #FF8A7A;   color-scheme: dark;
+/* 1. default — dark */
+:root { --bg: #0b0b0c; --fg: #f1ede6; --mu: #a9a7a0; --ln: #26262a; --cd: #141416;
+        --ac: #ff6a47; --ab: #ff5a36; --oa: #0b0b0c; --er: #ff8a7a;
+        --bd: #ece8df; --bt: #0d0d0e; --bm: #55554f; --bl: #cfcac0; --bc: #e2ddd2;
+        --bac: #b52e18; --bai: #ffffff; --nr: #f1ede6; color-scheme: dark; }
+
+/* 2. light, only when the OS asks for it */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f3f1ec; --fg: #0e1011; --mu: #5c5d59; --ln: #d8d5cc; --cd: #eae7df;
+    --ac: #b52e18; --ab: #b52e18; --oa: #ffffff; --er: #b3261e;
+    --bd: #0e1011; --bt: #f3f1ec; --bm: #a3a29c; --bl: #2b2d2f; --bc: #181a1c;
+    --bac: #ff7a5c; --bai: #0b0b0c; --nr: #0e1011; color-scheme: light;
   }
 }
-:root[data-theme="dark"] {
-  --bg: #0E1011;   --fg: #EDEAE3;   --mu: #A3A29C;   --ln: #2B2D2F;
-  --cd: #181A1C;   --ac: #FF7A5C;   --bd: #171A1C;   --bc: #202326;
-  --er: #FF8A7A;   color-scheme: dark;
-}
+
+/* 3 & 4. explicit overrides, so a toggle can pin either palette */
+:root[data-theme="dark"]  { /* the dark set again */ color-scheme: dark; }
+:root[data-theme="light"] { /* the light set again */ color-scheme: light; }
 ```
 
-Note that `--ab` (button background) and `--bt/--bm/--bl` (band colours) are **not**
-redefined in dark mode — the bands are already dark, and the filled button keeps the
-brick red with white text in both themes. If you redesign the palette, decide
-explicitly which tokens flip and keep the band remapping in §1.3 consistent.
+Unlike the earlier design, **every surface token flips** in light mode. The paper
+`--bd` becomes dark (`#0e1011`) and the band accent becomes `--bac: #ff7a5c`, so the
+relationship "band is the inverse of the page" survives the switch. In both modes the
+hero and footer stay dark and the band stays the opposite of the page; see §1.3.
+
+Order matters: `:root[data-theme="light"]` must come **after** the media query, or a
+light-mode OS would override an explicit dark choice (attribute selectors and media
+queries have the same specificity, so document order decides).
 
 The admin app is deliberately **light-only** (`color-scheme: light`, fixed palette),
 because it is installed as a phone app and its paper/ink palette is part of its
