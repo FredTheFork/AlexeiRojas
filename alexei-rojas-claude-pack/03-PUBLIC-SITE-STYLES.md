@@ -5,6 +5,14 @@ styles the public website — the complete contents of the single `<style>` elem
 `public/index.html` — annotated section by section, followed by the exact current
 stylesheet as one block.
 
+> **The "Floodlight" redesign is shipped.** The stylesheet below is what the live
+> site serves: dark-first (warm near-black, off-white ink, signal red `#ff6a47`),
+> light only when the OS asks for it, outline section numerals, hairline grid, paper
+> `.band`, and an always-dark `.hero` and `.ft`. Markup, JavaScript and every hook
+> are unchanged. §3.2–§3.19 annotate the rule groups; where an annotation still
+> describes the pre-Floodlight palette it is marked **legacy** — the code in §3.1 is
+> the source of truth.
+
 Back to file 01: [Design system and rules](01-DESIGN-SYSTEM-AND-RULES.md).
 
 ---
@@ -12,7 +20,7 @@ Back to file 01: [Design system and rules](01-DESIGN-SYSTEM-AND-RULES.md).
 ## Table of contents
 
 - §3.0 How to use this file
-- §3.1 The complete stylesheet (`css`, 947 lines, 18,246 characters) — **this is the real source**
+- §3.1 The complete stylesheet (`css`, 1,458 lines, 27,701 characters) — **this is the real source**, exactly as served
 - §3.2–§3.19 Annotation of every rule group, in the same order as the stylesheet
 
 ---
@@ -28,9 +36,10 @@ Back to file 01: [Design system and rules](01-DESIGN-SYSTEM-AND-RULES.md).
    fine) and return the file. Do not create a second CSS file: the whole stylesheet
    must remain inline in `public/index.html` because the site ships zero extra
    requests and the `<style>` element is part of the document.
-4. Keep the file ASCII-only, with the single existing exception of an `É` inside
-   one comment ("Hero: same-width ALEXÉI / ROJAS lockup"). Do not introduce any
-   other non-ASCII character. Escape symbols instead (see file 01 §1.1 rule 1).
+4. Keep the file **ASCII-only**. The stylesheet currently contains no non-ASCII
+   character at all — the only `É` left in `public/index.html` sits in a page
+   script comment, outside this file. Escape symbols instead (see file 01 §1.1
+   rule 1).
 
 ## How the stylesheet is organised
 
@@ -55,12 +64,28 @@ Back to file 01: [Design system and rules](01-DESIGN-SYSTEM-AND-RULES.md).
 | The embedded base64 "Shirt Number" font | §3.18 |
 | Brand extras — the header jersey patch | §3.19 |
 
-The current file repeats a handful of declarations on purpose (for example
-`:root` defines `--header-height` twice, and `.w` sets its padding twice). That is
-how the production stylesheet evolved: earlier rules are kept and later "responsive
-positioning" rules override them. **Do not spend your time de-duplicating this** —
-make your change in the most appropriate place and leave the rest alone. If you do
-clean up, do it deliberately and re-test both wide and narrow viewports.
+The stylesheet is built in **four ordered layers**, and that order is the design:
+
+1. **Theme tokens** — `:root` (dark by default), the `prefers-color-scheme: light`
+   override, and the explicit `[data-theme="dark"]` / `[data-theme="light"]`
+   blocks. The four blocks repeat the same token names on purpose.
+2. **Base layout** — reset, type scale, the column, sections, header, hero, cards,
+   forms, footer, responsive pass, the embedded font and the header patch.
+3. **Redesign layer "Floodlight"** — the block that begins
+   `/* ===== Redesign layer "Floodlight" … ===== */`. It overrides the base
+   deliberately: bigger display sizes, outline counters, the circular arrow chips,
+   the gallery grid, the footer link rows. Later rules win, so edit *here* when you
+   want to change the look.
+4. **Fallbacks** — the `@supports not (-webkit-text-stroke: …)` block that keeps
+   outline numerals readable in browsers without text-stroke.
+
+Some values are still declared more than once inside layers 2 and 3 (for example
+`:root` sets `--header-height` twice, `.w` sets its padding twice, `.btn` is
+re-styled in the redesign layer). That is how the production stylesheet evolved:
+earlier rules are kept and later "responsive positioning" rules override them.
+**Do not spend your time de-duplicating this** — make your change in the most
+appropriate place and leave the rest alone. If you do clean up, do it deliberately
+and re-test both wide and narrow viewports.
 
 ---
 
@@ -73,19 +98,23 @@ One block, one file: return it as the new stylesheet.
 ```css title="public/index.html — <style> content"
 :root {
   --gr: url("/assets/media/grass.jpg");
-  --bg: #f3f1ec;
-  --fg: #0e1011;
-  --mu: #5c5d59;
-  --ln: #d8d5cc;
-  --cd: #eae7df;
-  --ac: #c5321a;
-  --ab: #c5321a;
-  --bd: #0e1011;
-  --bt: #f3f1ec;
-  --bm: #a3a29c;
-  --bl: #2b2d2f;
-  --bc: #181a1c;
-  --er: #b3261e;
+  --bg: #0b0b0c;
+  --fg: #f1ede6;
+  --mu: #a9a7a0;
+  --ln: #26262a;
+  --cd: #141416;
+  --ac: #ff6a47;
+  --ab: #ff5a36;
+  --oa: #0b0b0c;
+  --er: #ff8a7a;
+  --bd: #ece8df;
+  --bt: #0d0d0e;
+  --bm: #55554f;
+  --bl: #cfcac0;
+  --bc: #e2ddd2;
+  --bac: #b52e18;
+  --bai: #ffffff;
+  --nr: #f1ede6;
   --s1: 8px;
   --s2: 16px;
   --s3: 24px;
@@ -95,51 +124,80 @@ One block, one file: return it as the new stylesheet.
   --fd: "Big Shoulders Display", Impact, "Arial Narrow", sans-serif;
   --fb: "Hanken Grotesk", system-ui, sans-serif;
   box-sizing: border-box;
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-  color-scheme: light;
+  padding-top: env(safe-area-inset-top, 0);
+  padding-bottom: env(safe-area-inset-bottom, 0);
+  color-scheme: dark;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0e1011;
-    --fg: #edeae3;
-    --mu: #a3a29c;
-    --ln: #2b2d2f;
-    --cd: #181a1c;
-    --ac: #ff7a5c;
-    --bd: #171a1c;
-    --bc: #202326;
-    --er: #ff8a7a;
-    color-scheme: dark;
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f3f1ec;
+    --fg: #0e1011;
+    --mu: #5c5d59;
+    --ln: #d8d5cc;
+    --cd: #eae7df;
+    --ac: #b52e18;
+    --ab: #b52e18;
+    --oa: #ffffff;
+    --er: #b3261e;
+    --bd: #0e1011;
+    --bt: #f3f1ec;
+    --bm: #a3a29c;
+    --bl: #2b2d2f;
+    --bc: #181a1c;
+    --bac: #ff7a5c;
+    --bai: #0b0b0c;
+    --nr: #0e1011;
+    color-scheme: light;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0e1011;
-  --fg: #edeae3;
-  --mu: #a3a29c;
-  --ln: #2b2d2f;
-  --cd: #181a1c;
-  --ac: #ff7a5c;
-  --bd: #171a1c;
-  --bc: #202326;
+  --bg: #0b0b0c;
+  --fg: #f1ede6;
+  --mu: #a9a7a0;
+  --ln: #26262a;
+  --cd: #141416;
+  --ac: #ff6a47;
+  --ab: #ff5a36;
+  --oa: #0b0b0c;
   --er: #ff8a7a;
+  --bd: #ece8df;
+  --bt: #0d0d0e;
+  --bm: #55554f;
+  --bl: #cfcac0;
+  --bc: #e2ddd2;
+  --bac: #b52e18;
+  --bai: #ffffff;
+  --nr: #f1ede6;
   color-scheme: dark;
 }
-.hero,
+:root[data-theme="light"] {
+  --bg: #f3f1ec;
+  --fg: #0e1011;
+  --mu: #5c5d59;
+  --ln: #d8d5cc;
+  --cd: #eae7df;
+  --ac: #b52e18;
+  --ab: #b52e18;
+  --oa: #ffffff;
+  --er: #b3261e;
+  --bd: #0e1011;
+  --bt: #f3f1ec;
+  --bm: #a3a29c;
+  --bl: #2b2d2f;
+  --bc: #181a1c;
+  --bac: #ff7a5c;
+  --bai: #0b0b0c;
+  --nr: #0e1011;
+  color-scheme: light;
+}
 .band,
 .ft {
-  --bg: var(--bd);
-  --fg: var(--bt);
-  --mu: var(--bm);
-  --ln: var(--bl);
-  --cd: var(--bc);
-  --ac: #ff7a5c;
   background: var(--bg);
   color: var(--fg);
 }
 *,
-*::before,
-*::after {
+::after,
+::before {
   box-sizing: inherit;
 }
 html {
@@ -155,7 +213,7 @@ body::before {
   content: "";
   position: fixed;
   inset: 0 0 auto;
-  height: env(safe-area-inset-top, 0px);
+  height: env(safe-area-inset-top, 0);
   background: var(--bg);
   z-index: 10;
 }
@@ -192,7 +250,6 @@ main {
 p {
   margin: 0 0 var(--s2);
   text-wrap: pretty;
-  max-width: 64ch;
 }
 a {
   color: inherit;
@@ -227,8 +284,8 @@ a {
 .band .sc::before {
   display: none;
 }
-.lb,
-.ey {
+.ey,
+.lb {
   font: 600 13px var(--fb);
   letter-spacing: 0.04em;
   color: var(--mu);
@@ -241,7 +298,7 @@ a {
 }
 .hd {
   position: sticky;
-  top: env(safe-area-inset-top, 0px);
+  top: env(safe-area-inset-top, 0);
   z-index: 11;
   background: color-mix(in srgb, var(--bg) 90%, transparent);
   backdrop-filter: blur(12px);
@@ -266,12 +323,8 @@ a {
 .mk {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--ab);
-  color: #fff;
-  font: 700 12px var(--fb);
+  flex-shrink: 0;
+  color: var(--oa);
 }
 nav {
   display: flex;
@@ -333,7 +386,7 @@ nav a[aria-current] {
     color 0.2s;
 }
 .btn.o {
-  background: transparent;
+  background: 0 0;
   color: var(--fg);
   border-color: var(--fg);
 }
@@ -407,7 +460,10 @@ nav a[aria-current] {
 .stage {
   position: relative;
   flex: none;
-  width: max(min(92vw, 560px), min(92vw, 1180px, calc((100svh - var(--header-height, 64px) - 270px) * 1.2844)));
+  width: max(
+    min(92vw, 560px),
+    min(92vw, 1180px, calc((100svh - var(--header-height, 64px) - 270px) * 1.2844))
+  );
   aspect-ratio: 4814/3748;
   margin: clamp(32px, 6vh, 72px) auto 0;
   pointer-events: none;
@@ -446,7 +502,7 @@ nav a[aria-current] {
   background: #173a1c url(/assets/media/rojas-poster.webp) center/cover;
   -webkit-mask: url(/assets/media/rojas-mask.svg) center/100% 100% no-repeat;
   mask: url(/assets/media/rojas-mask.svg) center/100% 100% no-repeat;
-  animation: heroIn 1s 0.05s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: heroIn 1s 50ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 .rojas video {
   display: block;
@@ -560,7 +616,7 @@ a.cd:hover {
   transform: translateY(-3px);
 }
 a.cd:hover h3 {
-  color: var(--ac);
+  color: var(--ab);
 }
 .wc {
   display: block;
@@ -571,13 +627,13 @@ a.cd:hover h3 {
 }
 .wc p {
   color: var(--mu);
-  margin-bottom: var(--s1);
+  margin-bottom: var(--s2);
 }
 .wc h3 {
   font-size: 1.35rem;
 }
 .wc:hover h3 {
-  color: var(--ac);
+  color: var(--ab);
 }
 .wc .ar {
   font-weight: 600;
@@ -656,7 +712,7 @@ a.cd:hover h3 {
   font-size: 15px;
 }
 .pr:hover b {
-  color: var(--ac);
+  color: var(--ab);
 }
 @media (max-width: 700px) {
   .pr {
@@ -677,7 +733,7 @@ a.cd:hover h3 {
   margin-bottom: 6px;
 }
 .ls li::marker {
-  color: var(--ac);
+  color: var(--ab);
 }
 .fm {
   display: grid;
@@ -701,7 +757,7 @@ a.cd:hover h3 {
   padding: 10px 0;
   font: 17px var(--fb);
   color: var(--fg);
-  background: transparent;
+  background: 0 0;
   border: 0;
   border-bottom: 1px solid var(--mu);
   border-radius: 0;
@@ -712,7 +768,7 @@ a.cd:hover h3 {
 .fm input:focus-visible,
 .fm select:focus-visible,
 .fm textarea:focus-visible {
-  outline: none;
+  outline: 0;
   border-bottom-color: var(--ac);
   box-shadow: 0 1px var(--ac);
 }
@@ -759,7 +815,7 @@ a.cd:hover h3 {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--s4);
-  margin-top: var(--s5);
+  margin-top: var(--s4);
   padding-top: var(--s3);
   border-top: 1px solid var(--ln);
 }
@@ -800,13 +856,12 @@ a.cd:hover h3 {
 }
 @media (prefers-reduced-motion: reduce) {
   *,
-  *::before,
-  *::after {
-    transition-duration: 0.01ms !important;
+  ::after,
+  ::before {
+    transition-duration: 0s !important;
     animation: none !important;
   }
 }
-/* Responsive positioning: preserve the original artwork and page design. */
 :root {
   --header-height: 116px;
 }
@@ -817,22 +872,22 @@ html {
   padding-left: clamp(16px, 4vw, 24px);
   padding-right: clamp(16px, 4vw, 24px);
 }
+.fg > *,
+.fl,
 .g2 > *,
 .g3 > *,
 .ix > *,
 .ph1 > *,
-.fg > *,
-.tl li > *,
 .pr > *,
-.fl {
+.tl li > * {
   min-width: 0;
 }
-.fa dd,
 .cd,
-.pr,
-.fn a,
+.fa dd,
+.fg p,
 .fm,
-.fg p {
+.fn a,
+.pr {
   overflow-wrap: anywhere;
 }
 img {
@@ -854,7 +909,6 @@ img {
 .hero {
   min-height: clamp(700px, calc(100svh - var(--header-height)), 860px);
 }
-/* Hero: same-width ALEXÉI / ROJAS lockup; match video inside ROJAS; cutout in front. */
 .now {
   min-width: 0;
   width: 240px;
@@ -935,6 +989,7 @@ img {
     padding-right: 20px;
   }
 }
+
 /* Header number: Teko (temporary jersey-style alternative, not the official Liga Portugal typeface). */
 @font-face {
   font-family: "Shirt Number";
@@ -956,9 +1011,10 @@ img {
   height: 44px;
   border-radius: 5px;
   clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
-  font:
-    600 35px/1 "Shirt Number",
-    var(--fd);
+  font-family: "Shirt Number", var(--fd);
+  font-size: 35px;
+  font-weight: 600;
+  line-height: 1;
   letter-spacing: -1px;
   padding-top: 3px;
 }
@@ -1017,30 +1073,537 @@ img {
     font-size: 30px;
   }
 }
+::selection {
+  background: var(--ab);
+  color: var(--oa);
+}
+html {
+  scrollbar-color: var(--ln) var(--bg);
+}
+body {
+  -webkit-font-smoothing: antialiased;
+}
+.ft,
+.hero {
+  --bg: #0b0b0c;
+  --fg: #f1ede6;
+  --mu: #a9a7a0;
+  --ln: #26262a;
+  --cd: #141416;
+  --ac: #ff6a47;
+  --ab: #ff5a36;
+  --oa: #0b0b0c;
+  --er: #ff8a7a;
+  --nr: #f1ede6;
+}
+.band {
+  --bg: var(--bd);
+  --fg: var(--bt);
+  --mu: var(--bm);
+  --ln: var(--bl);
+  --cd: var(--bc);
+  --ac: var(--bac);
+  --ab: var(--bac);
+  --oa: var(--bai);
+  --nr: var(--bt);
+}
+h1,
+h2 {
+  line-height: 0.9;
+  letter-spacing: -0.012em;
+}
+h1 {
+  font-size: clamp(3.4rem, 9vw, 8rem);
+}
+h2 {
+  font-size: clamp(2.6rem, 6.4vw, 5.4rem);
+}
+.h1s {
+  font-size: clamp(1.9rem, 3.2vw, 2.8rem);
+  line-height: 1;
+}
+.fc h2::after,
+.ph1 h1::after {
+  content: "";
+  display: inline-block;
+  width: 0.15em;
+  height: 0.15em;
+  margin-left: 0.07em;
+  background: var(--ac);
+}
+.sc > h2::before {
+  content: counter(n, decimal-leading-zero);
+  font: 800 clamp(3.2rem, 7vw, 5.6rem) / 0.8 var(--fd);
+  letter-spacing: 0;
+  color: transparent;
+  -webkit-text-stroke: 1.2px var(--ac);
+  margin-bottom: var(--s2);
+}
+.ey,
+.lb {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.ph1 .lb {
+  color: var(--ab);
+}
+.lead {
+  font-size: 1.3rem;
+}
+.hd {
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(16px) saturate(1.2);
+}
+nav a {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+nav a[aria-current] {
+  color: var(--ab);
+  box-shadow: inset 0 -2px var(--ab);
+}
+.hd .mk {
+  color: var(--oa);
+}
+.btn {
+  color: var(--bg);
+  min-height: 48px;
+  padding: 0 26px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition:
+    transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1),
+    background 0.2s,
+    color 0.2s,
+    border-color 0.2s;
+}
+.btn.o {
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--fg) 38%, transparent);
+}
+.btn:hover {
+  filter: none;
+  transform: translateY(-2px);
+}
+a.btn:not(.o),
+button.btn:not(.o) {
+  background: var(--fg);
+  border-color: var(--fg);
+  color: var(--bg);
+}
+.btn.o:hover,
+.btn:not(.o):hover {
+  background: var(--ab);
+  border-color: var(--ab);
+  color: var(--bai);
+}
+.btn.g::after {
+  content: "\2192";
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 0 -14px 0 14px;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--ab);
+  font-size: 14px;
+  transition:
+    transform 0.25s,
+    background 0.2s,
+    color 0.2s;
+}
+.btn.g:hover::after {
+  transform: translateX(3px);
+  background: var(--ab);
+  color: var(--oa);
+}
+.hd .btn {
+  min-height: 44px;
+  padding: 0 20px;
+}
+.hd .btn.g::after {
+  width: 24px;
+  height: 24px;
+  margin: 0 -10px 0 10px;
+}
+.fi {
+  border-radius: 4px;
+  filter: saturate(0.94) contrast(1.04);
+}
+.ix .fi,
+.ph1 .fi {
+  outline: 1px solid var(--ac);
+  outline-offset: 10px;
+}
+.hero::before {
+  background: radial-gradient(46% 54% at 50% 46%, rgba(255, 90, 54, 0.2), transparent 72%);
+}
+.ft::after,
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--ln) 1px, transparent 1px) 0 0 / calc(100% / 6) 100%;
+  opacity: 0.55;
+  -webkit-mask-image: linear-gradient(#000, transparent 92%);
+  mask-image: linear-gradient(#000, transparent 92%);
+}
+.ft {
+  isolation: isolate;
+  position: relative;
+}
+.stage::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 12%;
+  width: 58%;
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 38%,
+    rgba(255, 90, 54, 0.5),
+    rgba(255, 90, 54, 0.06) 66%,
+    transparent 70%
+  );
+  z-index: -1;
+}
+.now {
+  background: color-mix(in srgb, var(--cd) 78%, transparent);
+  backdrop-filter: blur(14px);
+  border-top: 2px solid var(--ac);
+  border-radius: 4px;
+}
+.now b {
+  font-size: 2rem;
+}
+.now .lb::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--ac);
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.fa dt {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.fa dd {
+  font-weight: 600;
+}
+.g2,
+.g3 {
+  counter-reset: c;
+}
+.cd {
+  position: relative;
+  background: linear-gradient(180deg, var(--cd), color-mix(in srgb, var(--cd) 55%, var(--bg)));
+  border: 1px solid var(--ln);
+  border-radius: 4px;
+  padding: var(--s4) var(--s3) var(--s3);
+  transition:
+    transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1),
+    border-color 0.3s;
+}
+.cd h3 {
+  font: 800 1.7rem/1 var(--fd);
+  text-transform: uppercase;
+  padding-right: 3.2rem;
+  margin-bottom: var(--s2);
+}
+.g2 > .cd::before,
+.g3 > .cd::before {
+  counter-increment: c;
+  content: counter(c, decimal-leading-zero);
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  font: 800 3rem/1 var(--fd);
+  color: transparent;
+  -webkit-text-stroke: 1px color-mix(in srgb, var(--ab) 70%, transparent);
+}
+a.cd:hover {
+  transform: translateY(-4px);
+  border-color: var(--ac);
+}
+.g3 > .wc {
+  position: relative;
+}
+.g3 > .wc::before {
+  counter-increment: c;
+  content: counter(c, decimal-leading-zero);
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  z-index: 1;
+  font: 800 3.2rem/1 var(--fd);
+  color: transparent;
+  -webkit-text-stroke: 1px var(--nr);
+  filter: drop-shadow(0 1px 12px rgba(0, 0, 0, 0.28));
+}
+.wc h3 {
+  font: 800 2rem/1 var(--fd);
+  text-transform: uppercase;
+  margin-top: var(--s1);
+}
+.wc .ar {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ab);
+}
+.tl strong {
+  white-space: nowrap;
+  font: 800 1.9rem/1 var(--fd);
+  color: transparent;
+  -webkit-text-stroke: 1.2px var(--nr);
+  transition:
+    color 0.3s,
+    -webkit-text-stroke-color 0.3s;
+}
+.tl li {
+  grid-template-columns: 170px minmax(0, 1fr) minmax(0, 300px);
+}
+.tl.sm li {
+  grid-template-columns: 150px minmax(0, 1fr);
+}
+.tl.sm strong {
+  font-size: 1.5rem;
+}
+@media (max-width: 760px) {
+  .tl li,
+  .tl.sm li {
+    grid-template-columns: 1fr;
+  }
+}
+.tl li:hover strong {
+  color: var(--ab);
+  -webkit-text-stroke-color: var(--ab);
+}
+.tl li:hover h3 {
+  color: var(--ab);
+}
+.tl h3 {
+  font: 800 1.6rem/1.05 var(--fd);
+  text-transform: uppercase;
+}
+.pr b {
+  font: 800 1.5rem/1.1 var(--fd);
+  text-transform: uppercase;
+}
+.pr span:last-child {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--ln);
+  border-radius: 50%;
+  transition:
+    background 0.25s,
+    border-color 0.25s,
+    color 0.25s;
+}
+.pr:hover span:last-child {
+  background: var(--ac);
+  border-color: var(--ac);
+  color: var(--oa);
+}
+.gl {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: dense;
+}
+.gl img {
+  filter: grayscale(0.8) contrast(1.05);
+  transition: filter 0.5s;
+}
+.gl img:hover {
+  filter: none;
+}
+.gl img:first-child {
+  grid-column: span 2;
+  grid-row: span 2;
+  aspect-ratio: auto;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+@media (max-width: 820px) {
+  .gl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.fm {
+  padding: var(--s4);
+  border: 1px solid var(--ln);
+  border-radius: 4px;
+  background: var(--cd);
+}
+@media (max-width: 620px) {
+  .fm {
+    padding: var(--s3) var(--s2);
+  }
+}
+.fl label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.fl label:has(input[type="checkbox"]) {
+  font-size: 15px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.fm .btn {
+  justify-self: start;
+}
+.ft {
+  padding-top: var(--s5);
+}
+.fc h2 {
+  font-size: clamp(3rem, 8.5vw, 7.4rem);
+  max-width: 12ch;
+}
+.fg {
+  border-top: 0;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+}
+.fn {
+  column-gap: var(--s4);
+}
+.fn a {
+  break-inside: avoid;
+  font: 800 1.7rem/1 var(--fd);
+  text-transform: uppercase;
+  color: var(--fg);
+  padding: 14px 0;
+  border-top: 1px solid var(--ln);
+  transition:
+    color 0.2s,
+    padding-left 0.25s;
+}
+.fn a::after {
+  content: "\2192";
+  float: right;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.fn a:hover {
+  color: var(--ab);
+  padding-left: 10px;
+}
+.fn a:hover::after {
+  opacity: 1;
+}
+.fn a[href="/admin/"] {
+  font: 600 1rem/1 var(--fb);
+  color: var(--mu);
+}
+.big {
+  color: transparent;
+  -webkit-text-stroke: 1.5px color-mix(in srgb, var(--fg) 22%, transparent);
+}
+.ft .big {
+  -webkit-text-stroke-color: color-mix(in srgb, #f1ede6 17%, transparent);
+}
+@supports not (-webkit-text-stroke: 1px currentColor) {
+  .sc > h2::before {
+    color: var(--ab);
+  }
+  .g2 > .cd::before,
+  .g3 > .cd::before,
+  .g3 > .wc::before {
+    color: var(--ab);
+  }
+  .tl strong {
+    color: var(--nr);
+  }
+  .big {
+    color: color-mix(in srgb, var(--fg) 22%, transparent);
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0.2;
+    transform: translateY(32px);
+  }
+}
+@supports (animation-timeline: view()) {
+  .sc {
+    animation: rise linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 40%;
+  }
+}
+
 ```
 
 
 ---
 
-# §3.2 — Tokens, dark theme and the band remap
+# §3.2 — Tokens, themes and the two remapped scopes
 
 Covered in detail in file 01 §1.3 and §1.11. The rules live at the very top of the
-stylesheet:
+stylesheet, in this order:
 
 ```css
-:root { /* all --bg, --fg, --mu, --ln, --cd, --ac, --ab, --er, --bd, --bt, --bm, --bl, --bc, --s1…--s6, --fd, --fb, --gr */ }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { … } }
-:root[data-theme="dark"] { … }
-.hero, .band, .ft { --bg: var(--bd); --fg: var(--bt); … }
+:root { /* dark by default: --bg #0b0b0c, --fg #f1ede6, --ac #ff6a47, … */ }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { /* light */ } }
+:root[data-theme="dark"]  { /* dark, restated for an explicit user choice */ }
+:root[data-theme="light"] { /* light, restated */ }
+.band, .ft { background: var(--bg); color: var(--fg); }
 ```
 
-`.hero`, `.band` and `.ft` are the three dark surfaces. Everything nested inside them
-inherits the flipped values, which is why the career timeline inside `.band` needs no
-special-case CSS: its borders use `--ln`, which is already `--bl` there.
+**The default is dark.** A browser in light mode gets the light palette through the
+media query; the two `[data-theme]` blocks exist so a future toggle (or a
+`?theme=` hand-off) can pin either palette without JavaScript here. All four blocks
+also set `color-scheme`, so form controls, scrollbars and the browser UI follow.
+
+### Two scopes are remapped, never inherited by accident
+
+| Scope | Role | Tokens |
+|---|---|---|
+| `.hero`, `.ft` | always dark, in every theme | fixed near-black set, `--ac: #ff6a47` |
+| `.band` | always the inverse of the page | `--bg: var(--bd)`, `--fg: var(--bt)`, accent `var(--bac)` |
+
+Everything nested inside them inherits the flipped values, which is why the career
+timeline inside `.band` needs no special-case CSS: its borders use `--ln`, which is
+already `--bl` there. The remap is completed in the redesign layer with the two
+one-line scope rules (`.hero, .ft { … }` and `.band { … }`) that also carry the
+`--nr` outline-numeral ring colour.
+
+> **Legacy:** before Floodlight the default was light and the three dark surfaces
+> were shared. The token *names* are unchanged, but `.hero` and `.band` now invert
+> against each other rather than matching. `--bac` (band accent) and `--bai` (band
+> accent ink) and `--nr` (numeral ring) are new.
 
 `--gr` (grass texture) and `--header-height` are also declared here, and
 `--header-height` is **redeclared** further down (116 px, then 64 px at ≥1200 px);
 the later declaration wins.
+
+### Contrast
+
+Every text pair in every mode clears WCAG AA (4.5:1). The paper accent is
+`#b52e18` rather than `#c5321a` so that accent text also passes on the card
+surfaces (`#eae7df`, `#e2ddd2`), where `#c5321a` reaches only 4.42:1.
 
 ---
 
@@ -1095,8 +1658,16 @@ later). The later one is the effective value.
 .band .sc::before { display: none; }
 ```
 
-Every page is a stack of `.w .sc` sections. The hairline above each section and the
-automatic `(01)` counter are the two structural signatures of the site.
+Every page is a stack of `.w .sc` sections. The hairline above each section is one of
+the site's structural signatures; the automatic section number is the other. In the
+redesign layer that number is drawn as a large **outline numeral** (no parentheses),
+with `counter(n, decimal-leading-zero)` and a `-webkit-text-stroke` ring:
+
+```css
+.sc > h2::before { content: counter(n, decimal-leading-zero);
+  font: 800 clamp(3.2rem, 7vw, 5.6rem)/0.8 var(--fd); color: transparent;
+  -webkit-text-stroke: 1.2px var(--ac); }
+```
 
 ---
 
@@ -1104,29 +1675,34 @@ automatic `(01)` counter are the two structural signatures of the site.
 
 ```css
 .hd { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 11;
-      background: color-mix(in srgb, var(--bg) 90%, transparent);
-      backdrop-filter: blur(12px); border-bottom: 1px solid var(--ln); }
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      backdrop-filter: blur(16px) saturate(1.2); border-bottom: 1px solid var(--ln); }
 .hd .w { display: flex; flex-wrap: wrap; align-items: center;
          gap: var(--s1) var(--s3); padding-top: 10px; padding-bottom: 10px; }
 .lg { display: flex; align-items: center; gap: 10px; font: 600 15px var(--fb);
       text-decoration: none; margin-right: auto; }
-.mk { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
-      background: var(--ab); color: #fff; font: 700 12px var(--fb); }
+.mk { display: grid; place-items: center; flex-shrink: 0; color: var(--oa); }
+/* brand extras then give .mk the jersey-patch shape: */
+/* width 40px; height 44px; clip-path cut corner; font-family "Shirt Number", var(--fd) */
 nav { display: flex; gap: 2px; overflow-x: auto; order: 3; width: 100%; }
 nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px;
-        text-decoration: none; font-size: 15px; color: var(--mu); white-space: nowrap;
+        text-decoration: none; font-size: 12.5px; font-weight: 600; letter-spacing: .1em;
+        text-transform: uppercase; color: var(--mu); white-space: nowrap;
         transition: color .2s; }
-nav a[aria-current] { color: var(--fg); box-shadow: inset 0 -2px var(--ac); }
+nav a[aria-current] { color: var(--ab); box-shadow: inset 0 -2px var(--ab); }
 ```
 
 The header is translucent and blurred (`color-mix` + `backdrop-filter`), sticky under
 the iPhone safe area, with a hairline bottom border. On wide screens the nav sits on
 the header line; below 1200 px it drops to its own scrollable row. The active page
-gets an inner 2 px underline in `--ac`.
+gets an inner 2 px underline and red text (`--ab`, the variant that stays AA-legible
+on the always-dark hero).
 
-The `.mk` rule here is later overridden by the brand-extras block at the end of the
-stylesheet, which turns the circle into the 40 × 44 px "jersey patch" with a cut
-corner and Teko digits. Both declarations exist in the file.
+The `.mk` rule here only centres the patch. The brand-extras block at the end of the
+stylesheet gives it the real shape: 40 × 44 px, a cut top-right corner, and the
+Teko "Shirt Number" digits. The font is set with longhands (`font-family`,
+`font-size`, `font-weight`, `line-height`) because a `font` shorthand cannot contain
+a custom property such as `var(--fd)` — that would invalidate the whole declaration.
 
 ---
 
@@ -1147,9 +1723,31 @@ corner and Teko digits. Both declarations exist in the file.
 .row { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
 ```
 
-`.btn.g` is the "arrow button" used everywhere for forward actions. The arrow is
-CSS content, so a redesign can change it in one place. The focus ring is global and
-must survive any redesign.
+The **redesign layer replaces these**. Solid buttons are no longer filled with a
+fixed accent (which could never follow the theme); they paint with the page ink and
+flip to red on hover:
+
+```css
+.btn { color: var(--bg); min-height: 48px; padding: 0 26px; font-size: 13px;
+       font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+       transition: transform .25s cubic-bezier(.2,.7,.2,1), background .2s, color .2s, border-color .2s; }
+a.btn:not(.o), button.btn:not(.o) { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+.btn:not(.o):hover, .btn.o:hover    { background: var(--ab); border-color: var(--ab); color: var(--bai); transform: translateY(-2px); }
+.btn.o { color: var(--fg); border-color: color-mix(in srgb, var(--fg) 38%, transparent); }
+```
+
+`.btn.g` is the "arrow button" used everywhere for forward actions. In Floodlight the
+arrow sits in its own 28 px circular chip that inverts on hover:
+
+```css
+.btn.g::after { content: "\2192"; display: inline-grid; place-items: center;
+  width: 28px; height: 28px; margin: 0 -14px 0 14px; border-radius: 50%;
+  background: var(--bg); color: var(--ab); }
+.btn.g:hover::after { transform: translateX(3px); background: var(--ab); color: var(--oa); }
+```
+
+The arrow is CSS content, so a redesign can change it in one place. The focus ring is
+global and must survive any redesign.
 
 ---
 
@@ -1166,8 +1764,15 @@ must survive any redesign.
 ```
 
 `min(100%, 320px)` is the trick that stops a single-column layout from overflowing on
-a 320 px phone. `.fi` is the "photo" class: 8 px radius, cover-cropped, with the card
-surface as a placeholder colour while loading.
+a 320 px phone. `.fi` is the "photo" class: cover-cropped, with the card surface as a
+placeholder colour while loading. Floodlight tightens it to a 4 px radius with a
+subtle `saturate(.94) contrast(1.04)` grade, and gives the hero-adjacent photos an
+accent hairline 10 px outside the frame:
+
+```css
+.fi { border-radius: 4px; filter: saturate(.94) contrast(1.04); }
+.ph1 .fi, .ix .fi { outline: 1px solid var(--ac); outline-offset: 10px; }
+```
 
 ---
 
@@ -1275,10 +1880,28 @@ a.cd:hover h3 { color: var(--ac); }
 .wc .ar { font-weight: 600; font-size: 15px; }
 ```
 
-`.cd` is the plain card (honours, speaking topics, impact partners, media links) — a
-soft inset panel with no border. On hover, linked cards lift 3 px and their title
-turns accent red. `.wc` is the photo-led service card used by "How I can work with
-you": image, title, sentence, "Find out more →".
+`.cd` is the plain card (honours, speaking topics, impact partners, media links). On
+hover, linked cards lift and their title turns accent red. `.wc` is the photo-led
+service card used by "How I can work with you": image, title, sentence,
+"Find out more →".
+
+**Floodlight** turns both into numbered tiles. The counters use a reset on the grid,
+so they renumber per section automatically and need no markup:
+
+```css
+.g2, .g3 { counter-reset: c; }
+.g2 > .cd::before, .g3 > .cd::before, .g3 > .wc::before {
+  counter-increment: c; content: counter(c, decimal-leading-zero);
+  font: 800 3rem/1 var(--fd); color: transparent;
+  -webkit-text-stroke: 1px color-mix(in srgb, var(--ab) 70%, transparent); }
+.cd { background: linear-gradient(180deg, var(--cd), color-mix(in srgb, var(--cd) 55%, var(--bg)));
+      border: 1px solid var(--ln); border-radius: 4px; padding: var(--s4) var(--s3) var(--s3); }
+```
+
+The `.wc` counter sits **above** the photograph (`z-index: 1`) and is ringed in
+`var(--nr)` — the theme-aware numeral ring — with a soft drop shadow, so it stays
+legible over any photo. Card titles may run to two lines, so the title reserves
+`padding-right: 3.2rem` to keep clear of the numeral.
 
 ---
 
@@ -1300,6 +1923,19 @@ with the `sm` (compact) flag. On the home career band the list uses `tl sm` so i
 no photos. The full career page uses the plain `tl` and gets the Arsenal signing,
 Emirates, medal and Penafiel photos inline.
 
+**Floodlight** draws the years as outline numerals that fill with accent red on
+hover of the row:
+
+```css
+.tl strong { font: 800 1.9rem/1 var(--fd); color: transparent;
+             -webkit-text-stroke: 1.2px var(--nr); }
+.tl li:hover strong { color: var(--ab); -webkit-text-stroke-color: var(--ab); }
+.tl li:hover h3 { color: var(--ab); }
+```
+
+`--nr` is `#f1ede6` on the dark page and `#0e1011` on the paper band, so the years
+read correctly on both (the career band is always on paper in dark mode).
+
 ---
 
 # §3.13 — Press rows (`.pr`)
@@ -1315,8 +1951,25 @@ Emirates, medal and Penafiel photos inline.
 ```
 
 A three-column list row: publication · date, headline, diagonal arrow. It behaves
-like a table without being one. Below 700 px it becomes a single-column stack with a
-4 px gap.
+like a table without being one.
+
+**Floodlight** makes the headline a condensed uppercase line, lifts the arrow into a
+40 px circular chip that fills with accent red on hover, and rewrites the narrow
+layout so the meta line and the arrow stay on one row while the headline wraps
+beneath them:
+
+```css
+.pr b { font: 800 1.5rem/1.1 var(--fd); text-transform: uppercase; }
+.pr span:last-child { display: grid; place-items: center; width: 40px; height: 40px;
+                      border: 1px solid var(--ln); border-radius: 50%; }
+.pr:hover span:last-child { background: var(--ac); border-color: var(--ac); color: var(--oa); }
+@media (max-width: 700px) {
+  .pr { grid-template-columns: minmax(0, 1fr) auto; }
+  .pr span:first-child { grid-area: 1 / 1; }
+  .pr span:last-child  { grid-area: 1 / 2 / 3 / 3; align-self: center; }
+  .pr b               { grid-area: 2 / 1; }
+}
+```
 
 ---
 
@@ -1333,6 +1986,21 @@ like a table without being one. Below 700 px it becomes a single-column stack wi
 The gallery is a dense auto-fill grid (unlike `.g2`/`.g3`, which are auto-fit and
 therefore stretch). `.ls` is the red-marker bullet list used on the speaking,
 mentoring, career and about pages.
+
+**Floodlight** turns the gallery into a four-column contact sheet with a 2 × 2 lead
+frame, desaturated until hover:
+
+```css
+.gl { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: dense; }
+.gl img { filter: grayscale(.8) contrast(1.05); transition: filter .5s; }
+.gl img:hover { filter: none; }
+.gl img:first-child { grid-column: span 2; grid-row: span 2;
+                      aspect-ratio: auto; height: 100%; object-fit: cover; }
+@media (max-width: 820px) { .gl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+```
+
+All eight gallery images carry `.fi.r45`; the lead frame's `height: 100%` with
+`object-fit: cover` is what lets it fill the 2 × 2 cell without stretching.
 
 ---
 
@@ -1363,6 +2031,19 @@ red underline (`aria-invalid`). The honeypot `.hpot` must stay off-screen but
 present. `.ok` replaces the entire form on success, so it must remain a large,
 legible confirmation.
 
+**Floodlight** wraps the whole form in a bordered card and makes the field labels
+small-caps microtype:
+
+```css
+.fm { padding: var(--s4); border: 1px solid var(--ln); border-radius: 4px; background: var(--cd); }
+.fl label { font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.fl label:has(input[type=checkbox]) { font-size: 15px; letter-spacing: 0; text-transform: none; }
+.fm select option { background: var(--cd); }   /* native option lists need a solid colour */
+```
+
+The `:has()` rule restores normal casing for the consent checkbox label, which is a
+sentence rather than a field name.
+
 ---
 
 # §3.16 — Footer
@@ -1383,9 +2064,24 @@ legible confirmation.
 .cp { font-size: 14px; color: var(--mu); padding: var(--s3) 0; }
 ```
 
-The footer is a dark band. `.big` prints a giant "ROJAS" that is deliberately
-clipped by `overflow: hidden` — it is a graphic, not content (`aria-hidden="true"`).
-`.fn` is a two-column link index including the discreet Admin link.
+The footer is always dark, in every theme. `.big` prints a giant "ROJAS" that is
+deliberately clipped by `overflow: hidden` — it is a graphic, not content
+(`aria-hidden="true"`).
+
+**Floodlight** turns the link index into full-width ruled rows in the display face,
+with an arrow that slides in on hover; only the Admin link stays in the small body
+face so it remains discreet:
+
+```css
+.fn a { break-inside: avoid; font: 800 1.7rem/1 var(--fd); text-transform: uppercase;
+        padding: 14px 0; border-top: 1px solid var(--ln);
+        transition: color .2s, padding-left .25s; }
+.fn a::after { content: "\2192"; float: right; opacity: 0; transition: opacity .2s; }
+.fn a:hover { color: var(--ab); padding-left: 10px; }
+.fn a:hover::after { opacity: 1; }
+.fn a[href="/admin/"] { font: 600 1rem/1 var(--fb); color: var(--mu); }
+.big { color: transparent; -webkit-text-stroke: 1.5px color-mix(in srgb, #f1ede6 20%, transparent); }
+```
 
 ---
 
@@ -1414,6 +2110,36 @@ Those `min-width: 0` and `overflow-wrap: anywhere` lines are guard rails against
 horizontal scroll. Keep them (or keep an equivalent) in any redesign — the project's
 tests assert there is no horizontal overflow at 320 px.
 
+### Two motion systems
+
+The redesign adds a scroll-driven entrance for every section, guarded by a feature
+query so unsupporting browsers simply see static content:
+
+```css
+@keyframes rise { from { opacity: .2; transform: translateY(32px); } }
+@supports (animation-timeline: view()) {
+  .sc { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
+}
+```
+
+Plus a small pulse on the "Currently" dot (`@keyframes pulse`) and the hero's
+`heroIn` / `cutIn` entrances. All of them are switched off by the
+`prefers-reduced-motion` block above.
+
+### Fallbacks that must stay
+
+Outline numerals are painted with `color: transparent` + `-webkit-text-stroke`. A
+browser without text-stroke would show nothing, so a final `@supports` block swaps in
+solid colours:
+
+```css
+@supports not (-webkit-text-stroke: 1px currentColor) {
+  .sc > h2::before, .g2 > .cd::before, .g3 > .cd::before, .g3 > .wc::before { color: var(--ab); }
+  .tl strong { color: var(--nr); }
+  .big { color: color-mix(in srgb, var(--fg) 22%, transparent); }
+}
+```
+
 ---
 
 # §3.18 — The embedded "Shirt Number" font
@@ -1435,6 +2161,9 @@ request and no external host. `unicode-range` limits it to the digits it is used
 Leave it byte-for-byte intact unless you are replacing the shirt-number idea
 altogether — if you do replace it, remember the same face is also loaded as a normal
 file for the admin app (`/admin/assets/number.ttf`).
+
+The font is applied with longhands for the reason in §3.6: `font: 600 35px/1
+"Shirt Number", var(--fd)` is invalid CSS and drops the whole declaration.
 
 ---
 
