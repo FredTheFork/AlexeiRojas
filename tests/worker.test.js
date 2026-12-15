@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { withClientIp } from '../worker/request.js';
+import { withClientIp, applyEnv } from '../worker/request.js';
 
 function headerRules(text) {
   const rules = new Map();
@@ -13,6 +13,31 @@ function headerRules(text) {
   }
   return rules;
 }
+
+test('Worker copies string bindings and secrets from env into process.env', () => {
+  const keys = ['TURSO_DATABASE_URL', 'VAPID_PRIVATE_KEY', 'ADMIN_PASSWORD_SYNC'];
+  const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  try {
+    delete process.env.TURSO_DATABASE_URL;
+    delete process.env.VAPID_PRIVATE_KEY;
+    delete process.env.ADMIN_PASSWORD_SYNC;
+    applyEnv({
+      TURSO_DATABASE_URL: 'libsql://example.turso.io',
+      VAPID_PRIVATE_KEY: 'secret-value',
+      ADMIN_PASSWORD_SYNC: 'true',
+      ASSETS: { fetch() {} },
+    });
+    assert.equal(process.env.TURSO_DATABASE_URL, 'libsql://example.turso.io');
+    assert.equal(process.env.VAPID_PRIVATE_KEY, 'secret-value');
+    assert.equal(process.env.ADMIN_PASSWORD_SYNC, 'true');
+    assert.equal(process.env.ASSETS, undefined);
+  } finally {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
+});
 
 test('Worker API requests use the Cloudflare visitor IP and ignore spoofed X-Forwarded-For', () => {
   const original = new Request('https://alexeirojas.com/api/auth/login', {
