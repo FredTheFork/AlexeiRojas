@@ -10,11 +10,12 @@ import { z } from 'zod';
 import { waitUntil } from '@vercel/functions';
 import { db, init, run, one, atomic, token, hash, passwordHash, checkPassword, encrypt, decrypt, audit, allowedOrigins, cleanEnv, configIssues } from './db.js';
 import { queueEvent, dispatch, worker, preferences, pushConfigured } from './notifications.js';
+import { runtime } from './runtime.js';
 
-const app=express(),prod=process.env.NODE_ENV==='production'||Boolean(process.env.VERCEL);
+const app=express(),isProd=()=>process.env.NODE_ENV==='production'||Boolean(process.env.VERCEL);
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public');
 app.set('trust proxy',1);app.disable('x-powered-by');
-app.use(helmet({contentSecurityPolicy:false,crossOriginEmbedderPolicy:false,hsts:prod?undefined:false,frameguard:prod?undefined:false}));
+app.use(helmet({contentSecurityPolicy:false,crossOriginEmbedderPolicy:false}));
 app.use(express.json({limit:'40kb'}));
 app.get('/api/health',async(req,res)=>{
  res.set('Cache-Control','no-store');
@@ -33,23 +34,28 @@ const fail=(status,message)=>Object.assign(new Error(message),{status});
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res)).catch(next);
 function deviceLabel(ua){const device=/iPhone/.test(ua)?'iPhone':/iPad/.test(ua)?'iPad':/Android/.test(ua)?'Android':/Windows/.test(ua)?'Windows':/Macintosh/.test(ua)?'Mac':/Linux/.test(ua)?'Linux':'Device';const browser=/Edg\//.test(ua)?'Edge':/Firefox\//.test(ua)?'Firefox':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'browser';return `${device} · ${browser}`;}
 const exact=(a,b)=>{const x=Buffer.from(a||''),y=Buffer.from(b||'');return x.length===y.length && timingSafeEqual(x,y);};
-const cookieName=prod?'__Host-rojas':'rojas_session';
-function cookieOptions(req){const preview=!prod&&req.secure;return {httpOnly:true,sameSite:preview?'none':'strict',secure:prod || req.secure,partitioned:preview,path:'/',maxAge:14*86400};}
+const cookieName=()=>isProd()?'__Host-rojas':'rojas_session';
+function cookieOptions(req){const prod=isProd(),preview=!prod&&req.secure;return {httpOnly:true,sameSite:preview?'none':'strict',secure:prod || req.secure,partitioned:preview,path:'/',maxAge:14*86400};}
 function origin(req){
  const received=req.get('origin');
  if(!received)throw fail(403,'This request must come from the website.');
  const configured=allowedOrigins();
  const host=req.get('x-forwarded-host')||req.get('host');
- const allowed=configured.length?configured:prod?[`https://${host}`]:[`http://${host}`,`https://${host}`];
+ const allowed=configured.length?configured:isProd()?[`https://${host}`]:[`http://${host}`,`https://${host}`];
  if(!allowed.includes(received))throw fail(403,'Request origin not allowed.');
 }
 async function limit(key,max,windowMs){const now=Date.now();const row=await one('INSERT INTO rate_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN expires_at<? THEN 1 ELSE count+1 END,expires_at=CASE WHEN expires_at<? THEN excluded.expires_at ELSE expires_at END RETURNING count',[hash(key),now+windowMs,now,now]);if(row.count>max)throw fail(429,'Too many attempts. Please try again later.');}
-async function auth(req){const sid=parse(req.headers.cookie||'')[cookieName];if(!sid)throw fail(401,'Please sign in.');const session=await one('SELECT * FROM sessions WHERE id=? AND expires_at>?',[hash(sid),Date.now()]);if(!session)throw fail(401,'Your session has expired. Please sign in.');req.session=session;if(Date.now()-session.last_seen>60000)await run('UPDATE sessions SET last_seen=? WHERE id=?',[Date.now(),session.id]);return session;}
+async function auth(req){const sid=parse(req.headers.cookie||'')[cookieName()];if(!sid)throw fail(401,'Please sign in.');const session=await one('SELECT * FROM sessions WHERE id=? AND expires_at>?',[hash(sid),Date.now()]);if(!session)throw fail(401,'Your session has expired. Please sign in.');req.session=session;if(Date.now()-session.last_seen>60000)await run('UPDATE sessions SET last_seen=? WHERE id=?',[Date.now(),session.id]);return session;}
 const protectedRoute=fn=>wrap(async(req,res)=>{await auth(req);if(!['GET','HEAD'].includes(req.method)){origin(req);if(!exact(req.get('x-csrf-token'),req.session.csrf))throw fail(403,'Security check failed. Refresh and try again.');}return fn(req,res);});
 let lastOpportunisticSweep=0;
 function background(sweep=false){
- const promise=(sweep&&process.env.VERCEL&&Date.now()-lastOpportunisticSweep>60000?(lastOpportunisticSweep=Date.now(),worker()):dispatch()).catch(e=>console.error('notification_dispatch_failed',e.message));
- if(process.env.VERCEL)waitUntil(promise);else void promise;
+ const store=runtime.getStore();
+ const runWorker=sweep&&(store?.waitUntil||process.env.VERCEL)&&Date.now()-lastOpportunisticSweep>60000;
+ if(runWorker)lastOpportunisticSweep=Date.now();
+ const promise=(runWorker?worker():dispatch()).catch(e=>console.error('notification_dispatch_failed',e.message));
+ if(store?.waitUntil)store.waitUntil(promise);
+ else if(process.env.VERCEL)waitUntil(promise);
+ else void promise;
 }
 function serializeEnquiry(row){return {...row,fields:JSON.parse(row.fields),unread:!!row.unread,archived:!!row.archived};}
 async function activity(tx,id,kind,body){await tx.execute({sql:'INSERT INTO activity(id,enquiry_id,kind,body,created_at) VALUES(?,?,?,?,?)',args:[token(),id,kind,body,Date.now()]});}
@@ -77,11 +83,11 @@ app.post('/api/auth/login',wrap(async(req,res)=>{
  if(!await verifyMfa(admin,code))throw fail(401,'Authenticator or recovery code is incorrect.');
  const sid=token(),csrf=token(),now=Date.now();
  await run('INSERT INTO sessions(id,csrf,created_at,expires_at,last_seen,label,mfa_ok) VALUES(?,?,?,?,?,?,?)',[hash(sid),csrf,now,now+14*86400000,now,deviceLabel(req.get('user-agent')||''),admin.mfa_secret?1:0]);
- res.setHeader('Set-Cookie',serialize(cookieName,sid,cookieOptions(req)));await audit('Signed in');
+ res.setHeader('Set-Cookie',serialize(cookieName(),sid,cookieOptions(req)));await audit('Signed in');
  res.json({ok:true});
 }));
-app.get('/api/auth/me',protectedRoute(async(req,res)=>{const admin=await one('SELECT username,mfa_secret FROM admins WHERE id=1');res.json({username:admin.username,csrf:req.session.csrf,mfaEnabled:!!admin.mfa_secret,localDemo:!prod,expiresAt:req.session.expires_at});}));
-app.post('/api/auth/logout',protectedRoute(async(req,res)=>{await run('DELETE FROM sessions WHERE id=?',[req.session.id]);await run('UPDATE subscriptions SET enabled=0 WHERE session_id=?',[req.session.id]);res.setHeader('Set-Cookie',serialize(cookieName,'',{...cookieOptions(req),maxAge:0}));res.json({ok:true});}));
+app.get('/api/auth/me',protectedRoute(async(req,res)=>{const admin=await one('SELECT username,mfa_secret FROM admins WHERE id=1');res.json({username:admin.username,csrf:req.session.csrf,mfaEnabled:!!admin.mfa_secret,localDemo:!isProd(),expiresAt:req.session.expires_at});}));
+app.post('/api/auth/logout',protectedRoute(async(req,res)=>{await run('DELETE FROM sessions WHERE id=?',[req.session.id]);await run('UPDATE subscriptions SET enabled=0 WHERE session_id=?',[req.session.id]);res.setHeader('Set-Cookie',serialize(cookieName(),'',{...cookieOptions(req),maxAge:0}));res.json({ok:true});}));
 app.post('/api/auth/password',protectedRoute(async(req,res)=>{
  await limit(`security:${req.session.id}`,10,15*60000);
  const data=z.object({currentPassword:z.string().max(300),newPassword:z.string().min(14).max(200),code:z.string().max(100).optional()}).parse(req.body);
@@ -164,7 +170,7 @@ app.get('/api/admin/enquiries',protectedRoute(async(req,res)=>{
   one("SELECT count(*) AS total,coalesce(sum(CASE WHEN archived=0 AND unread=1 THEN 1 ELSE 0 END),0) AS unread,coalesce(sum(CASE WHEN archived=0 AND status='new' THEN 1 ELSE 0 END),0) AS new,coalesce(sum(CASE WHEN archived=0 AND status!='closed' AND (unread=1 OR follow_up<=?) THEN 1 ELSE 0 END),0) AS attention,coalesce(sum(CASE WHEN archived=0 AND status!='closed' AND follow_up IS NOT NULL THEN 1 ELSE 0 END),0) AS upcoming FROM enquiries",[now])
  ]);
  const rows=listRes.rows;
- if(process.env.VERCEL&&now-lastOpportunisticSweep>60000)background(true);
+ if((process.env.VERCEL||runtime.getStore()?.waitUntil)&&now-lastOpportunisticSweep>60000)background(true);
  res.json({items:rows.slice(0,50).map(serializeEnquiry),nextCursor:rows.length>50?q.cursor+50:null,counts,serverTime:now});
 }));
 const manualEnquirySchema=z.object({
@@ -240,7 +246,7 @@ app.get('/api/admin/settings',protectedRoute(async(req,res)=>{
  ]);
  const kv=Object.fromEntries(settingsRes.rows.map(r=>[r.key,r.value]));
  const pref=JSON.parse(kv.preferences);
- res.json({preferences:pref,pushConfigured:pushConfigured(),publicKey:cleanEnv('VAPID_PUBLIC_KEY')||null,workerLastRun:kv.workerLastRun?Number(kv.workerLastRun):null,failedJobs:jobCounts.failed,pendingJobs:jobCounts.pending,devices:devicesRes.rows.map(({session_id,...d})=>({...d,current:session_id===req.session.id})),production:prod,scheduledWorker:cleanEnv('SCHEDULED_WORKER')==='true',emailConfigured:false});
+ res.json({preferences:pref,pushConfigured:pushConfigured(),publicKey:cleanEnv('VAPID_PUBLIC_KEY')||null,workerLastRun:kv.workerLastRun?Number(kv.workerLastRun):null,failedJobs:jobCounts.failed,pendingJobs:jobCounts.pending,devices:devicesRes.rows.map(({session_id,...d})=>({...d,current:session_id===req.session.id})),production:isProd(),scheduledWorker:cleanEnv('SCHEDULED_WORKER')==='true',emailConfigured:false});
 }));
 app.patch('/api/admin/settings',protectedRoute(async(req,res)=>{const pref=z.object({newEnquiries:z.boolean(),followUps:z.boolean(),dailySummary:z.boolean(),summaryHour:z.number().int().min(0).max(23),timezone:z.string().max(100)}).parse(req.body);try{new Intl.DateTimeFormat('en',{timeZone:pref.timezone});}catch{throw fail(400,'Choose a valid time zone.');}await run("UPDATE settings SET value=? WHERE key='preferences'",[JSON.stringify(pref)]);res.json({ok:true});}));
 app.post('/api/admin/push/subscribe',protectedRoute(async(req,res)=>{
@@ -260,7 +266,7 @@ app.get('/api/cron',wrap(async(req,res)=>{const secret=cleanEnv('CRON_SECRET');i
 
 app.use('/api',(req,res)=>res.status(404).json({error:'API route not found.'}));
 app.use('/assets',(req,res,next)=>{res.set('Cache-Control','public, max-age=31536000, immutable');next();});
-app.use('/admin',(req,res,next)=>{res.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://*.push.apple.com https://fcm.googleapis.com https://updates.push.services.mozilla.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'"+(prod?"; frame-ancestors 'none'":""));res.set('Cache-Control',req.path.includes('/assets/')?'public, max-age=31536000, immutable':'no-cache');res.set('Referrer-Policy','no-referrer');next();});
+app.use('/admin',(req,res,next)=>{res.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://*.push.apple.com https://fcm.googleapis.com https://updates.push.services.mozilla.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'"+(isProd()?"; frame-ancestors 'none'":""));res.set('Cache-Control',req.path.includes('/assets/')?'public, max-age=31536000, immutable':'no-cache');res.set('Referrer-Policy','no-referrer');next();});
 app.use(express.static(root,{index:'index.html',etag:true}));
 app.get('/admin/{*path}',(req,res)=>res.sendFile(path.join(root,'admin/index.html')));
 app.use((err,req,res,next)=>{const status=err instanceof z.ZodError?400:err.status?err.status:500;if(status===500)console.error('request_failed',err.message);res.status(status).json({error:status===500?'Something went wrong. Please try again.':err instanceof z.ZodError||err.type==='entity.parse.failed'?'Please check the information you entered.':err.message});});

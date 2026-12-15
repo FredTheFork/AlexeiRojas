@@ -1,0 +1,27 @@
+# Cloudflare Workers deployment for alexeirojas.com.
+# The Worker serves the static site in ./public and handles /api/* with the
+# existing Express app. Workers Builds requires this name to match the Worker
+# name in the Cloudflare dashboard.
+name = "alexei-rojas"
+main = "worker/index.js"
+compatibility_date = "2026-12-15"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "auto-trailing-slash"
+not_found_handling = "none"
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+[observability]
+enabled = true
+
+[vars]
+NODE_ENV = "production"
+ADMIN_USERNAME = "alexeir"
+APP_ORIGIN = "https://alexeirojas.com,https://www.alexeirojas.com"
+VAPID_SUBJECT = "https://alexeirojas.com/admin/"
+SCHEDULED_WORKER = "true"

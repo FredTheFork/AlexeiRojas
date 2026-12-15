@@ -19,3 +19,8 @@ artifacts/
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# Cloudflare local dev state and secrets
+.wrangler/
+.dev.vars
+.dev.vars.*

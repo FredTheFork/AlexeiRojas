@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import fs from 'node:fs';
 import { init,db,atomic,SCHEMA_VERSION } from '../server/db.js';
 const file=process.argv[2];if(!file||process.env.CONFIRM_RESTORE!=='ERASE_AND_RESTORE'){console.error('Usage: CONFIRM_RESTORE=ERASE_AND_RESTORE node scripts/restore.js backup.json\nThis replaces the connected database. Stop traffic first and restore into a NEW database when testing.');process.exit(1);}

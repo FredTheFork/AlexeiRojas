@@ -8,10 +8,13 @@ Public portfolio, speaking & mentoring website (`/`), paired with **Rojas Admin*
 
 | Layer | How it runs in production | Why |
 |---|---|---|
-| **Public Website (`/`, `/assets/**`)** | **100% Static on Vercel Edge CDN** | Pre-rendered ~15 KB gzipped HTML + immutable WebP/JPEG photography (`max-age=31536000, immutable`). Zero cold starts and zero database hits when visitors browse. |
-| **Admin PWA Shell (`/admin/*`)** | **Static Edge CDN + Service Worker** | App shell, fonts, and icons load instantly from the iPhone's local Service Worker cache (`Cache-Control: no-store` strictly enforced on all `/api/*` data). |
-| **Backend API (`/api/*`)** | **Vercel Serverless Function (`lhr1` London)** | Only invoked for form submissions and authenticated CRM actions. Pinned to London (`lhr1`) with schema-cached cold starts and parallelized SQL queries. |
-| **Database** | **Turso (libSQL) in London (`lhr`)** | Stateless HTTPS SQL (`@libsql/client`) — ~3–10 ms queries from `lhr1`, zero TCP connection-pool exhaustion, never auto-pauses after 7 idle days on the free tier, and uses local `file:data/rojas.db` in dev/tests with zero Docker setup. |
+| **Public Website (`/`, `/assets/**`)** | **Static files on Cloudflare Workers Static Assets** | Pre-rendered ~15 KB gzipped HTML + immutable-cached photography, served from Cloudflare's edge with caching and security headers from `public/_headers`. |
+| **Admin PWA Shell (`/admin/*`)** | **Static assets + Service Worker** | App shell, fonts and icons load from the iPhone's Service Worker cache; `public/_headers` enforces `no-cache` on the shell/worker and `no-store` is set on all `/api/*` responses. |
+| **Worker (`worker/index.js`)** | **Cloudflare Worker** | Serves `public/` via the `ASSETS` binding, runs the Express API for `/api/*` in the same Worker using `cloudflare:node`, redirects `www` → apex and `http` → `https`, and runs the 15-minute cron job (`wrangler.toml`). |
+| **Backend API (`/api/*`)** | **Express inside the Worker** | Handles form submissions and authenticated CRM actions. Instant push notifications run after the response through Cloudflare `ctx.waitUntil()`. |
+| **Database** | **Turso (libSQL)** | Stateless HTTPS SQL (`@libsql/client`), never auto-pauses after 7 idle days on the free tier, and uses local `file:data/rojas.db` in dev/tests with zero Docker setup. |
+
+The previous Vercel serverless entry (`api/index.js`, `vercel.json`) is still included as an optional fallback, but the Cloudflare Worker is the primary deployment for `alexeirojas.com`.
 
 ---
 
@@ -27,9 +30,12 @@ npm run dev          # Starts http://localhost:3000/ and /admin/
 
 - **Public website:** `http://localhost:3000/`
 - **Private mobile CRM / PWA:** `http://localhost:3000/admin/`
-- **Local dev login:** username `alexeir`, password `password` *(blocked in production)*
+- **Local dev login:** username `alexeir` and the password in your local `.env` (`ADMIN_INITIAL_PASSWORD`; a fresh `npm run setup` uses `password`, which is blocked in production)
 - **Seed fictional sample enquiries (while dev server runs):** `npm run seed:demo`
-- **Syntax & backend integration suite (24 tests):** `npm run check && npm test`
+- **Change a local password:** `NEW_ADMIN_PASSWORD='your-new-password-14+-chars' npm run reset-access`
+- **Syntax check & backend integration suite (24 tests):** `npm run check && npm test` *(if your local `.env` has an `APP_ORIGIN`, run tests with `APP_ORIGIN= npm test`)*
+- **Run the Cloudflare Worker locally:** `npm run dev:cloudflare` (needs a gitignored `.dev.vars`, see [DEPLOYMENT.md](DEPLOYMENT.md))
+- **Deploy to Cloudflare:** `npm run deploy` (or connect the repo with Workers Builds)
 
 ---
 
@@ -37,21 +43,27 @@ npm run dev          # Starts http://localhost:3000/ and /admin/
 
 ```text
 .
-├── api/
-│   └── index.js              Vercel Serverless entry point (/api/* only)
+├── worker/
+│   └── index.js              Cloudflare Worker: static assets, /api/* via cloudflare:node, cron, redirects
+├── wrangler.toml             Worker config: assets binding, cron trigger, public vars
 ├── public/
 │   ├── index.html            Pre-rendered public website (~15 KB gzipped)
 │   ├── favicon.png           Optimized site icon
 │   ├── robots.txt            Crawler rules (blocks /admin/ and /api/)
+│   ├── _headers              Cloudflare headers: CSP, X-Frame-Options, caching for admin shell & assets
 │   ├── assets/media/         Immutable-cached WebP/JPEG photography & OpenGraph card
 │   └── admin/                Installable mobile CRM PWA, Service Worker, manifest & fonts
 ├── server/
 │   ├── app.js                Authenticated Express API, CSRF/origin checks & local server
 │   ├── db.js                 Schema-cached Turso / local SQLite client & AES-256-GCM crypto
 │   ├── notifications.js      Transactional outbox, Web Push dispatcher & follow-up scheduler
+│   ├── runtime.js            Per-request waitUntil storage used by the Cloudflare Worker
 │   └── index.js              Local development & persistent Node entry point
+├── api/
+│   └── index.js              Optional Vercel serverless entry point (/api/* only)
 ├── scripts/
 │   ├── setup.js              One-command local .env & VAPID key generator
+│   ├── generate-secrets.js   Generates ENCRYPTION_KEY, CRON_SECRET, and VAPID key pair
 │   ├── seed-demo.js          Optional local sample enquiries
 │   ├── backup.js             Portable transactional JSON snapshot
 │   ├── restore.js            Safe disaster-recovery restore
@@ -60,8 +72,8 @@ npm run dev          # Starts http://localhost:3000/ and /admin/
 │   ├── system.test.js        24 automated API, security, PWA client, notification & backup tests
 │   └── *.py                  Optional Playwright responsive & WebKit smoke scripts
 ├── .env.example              Documented environment variable template
-├── vercel.json               Edge caching, London region (`lhr1`), CSP & cron config
-├── DEPLOYMENT.md             Step-by-step Vercel + Turso + Custom Domain + iPhone setup
+├── vercel.json               Optional Vercel config (legacy fallback)
+├── DEPLOYMENT.md             Cloudflare Workers + Turso + Custom Domain + VAPID + iPhone setup
 └── LAUNCH-CHECKLIST.md       Pre-launch & physical iPhone verification checklist
 ```
 
@@ -71,7 +83,7 @@ npm run dev          # Starts http://localhost:3000/ and /admin/
 
 - **Public Enquiries + Direct Mentoring Client Logging:** Visitors submit Speaking, Mentoring, and Contact forms from the public site (validated, rate-limited, honeypot-protected, idempotent). Alexéi can also tap **Add client** inside `/admin/` to manually add mentoring clients from WhatsApp, Instagram, or school visits—with or without an email address.
 - **Owner Security:** Single owner account, `scrypt` password hashing, `HttpOnly` + `SameSite=Strict` `__Host-` cookies in production, strict Origin + CSRF token validation, database-backed rate limits, device session revocation, and optional TOTP 2-step verification with one-time recovery codes.
-- **iPhone PWA & Lock-Screen Alerts:** Home Screen standalone PWA (`manifest.webmanifest` + `sw.js`), unread app icon badge, instant Web Push dispatch via Vercel `waitUntil`, transactional notification outbox with exponential backoff, follow-up reminders, and daily summaries.
-- **Seamless Custom Domain Upgrade:** Deploy immediately on `*.vercel.app` (`VERCEL_PROJECT_PRODUCTION_URL` is trusted automatically when `APP_ORIGIN` is unset), then attach your custom domain later in Vercel without changing a line of code.
+- **iPhone PWA & Lock-Screen Alerts:** Home Screen standalone PWA (`manifest.webmanifest` + `sw.js`), unread app icon badge, instant Web Push dispatch via Cloudflare `ctx.waitUntil()`, transactional notification outbox with exponential backoff, 15-minute cron processing follow-up reminders and daily summaries, and VAPID-signed push messages.
+- **One Worker, One Domain:** `https://alexeirojas.com` serves the website, `/admin/` and `/api/*` from the same Worker; `www.alexeirojas.com` and plain `http://` redirect permanently to the apex HTTPS URL.
 
-See **[DEPLOYMENT.md](DEPLOYMENT.md)** for the full production setup guide.
+See **[DEPLOYMENT.md](DEPLOYMENT.md)** for the full production setup guide, the VAPID explanation, and the Cloudflare secrets checklist.

@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import { createClient as createWebClient } from '@libsql/client/web';
 import { randomBytes, scryptSync, timingSafeEqual, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
 import fs from 'node:fs';
@@ -64,7 +63,7 @@ async function getClient() {
   }
 
   if (process.env.VERCEL) {
-    throw configError('Server setup incomplete: set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in Vercel Environment Variables, then redeploy.');
+    throw configError('Server setup incomplete: set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in your hosting environment variables (Cloudflare Worker secrets or Vercel), then redeploy.');
   }
 
   fs.mkdirSync('data', { recursive: true });
@@ -146,7 +145,7 @@ export function init() {
 async function migrate() {
   const issues = configIssues();
   if (issues.length) {
-    throw configError(`Server setup incomplete (${issues.join(' ')}) Add missing variables in Vercel Settings -> Environment Variables and redeploy.`);
+    throw configError(`Server setup incomplete (${issues.join(' ')}) Add the missing variables in your hosting settings (Cloudflare Worker variables and secrets, or Vercel) and redeploy.`);
   }
 
   try {
@@ -187,7 +186,7 @@ async function migrate() {
       const production = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
       const initialPass = cleanEnv('ADMIN_INITIAL_PASSWORD');
       if (production && (!initialPass || initialPass.length < 12 || initialPass.toLowerCase() === 'password')) {
-        throw configError('Set ADMIN_INITIAL_PASSWORD (at least 12 characters, not "password") in Vercel Environment Variables and redeploy.');
+        throw configError('Set ADMIN_INITIAL_PASSWORD (at least 12 characters, not "password") in your hosting environment variables and redeploy.');
       }
       await run('INSERT OR IGNORE INTO admins(id,username,password_hash,created_at) VALUES(1,?,?,?)', [
         cleanEnv('ADMIN_USERNAME') || 'alexeir',
@@ -198,7 +197,7 @@ async function migrate() {
   } catch (err) {
     if (err?.status) throw err;
     console.error('db_init_failed', err?.message || err);
-    throw configError('Database connection failed. Verify TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in Vercel Environment Variables and redeploy.');
+    throw configError('Database connection failed. Verify TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in your hosting environment variables and redeploy.');
   }
 }
 

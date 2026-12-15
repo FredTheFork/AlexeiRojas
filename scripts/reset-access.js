@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { init,db,atomic,passwordHash } from '../server/db.js';
 const password=process.env.NEW_ADMIN_PASSWORD;
 if(!password||password.length<14||password.toLowerCase().includes('password')){console.error('Set NEW_ADMIN_PASSWORD to a unique passphrase of at least 14 characters. This command requires trusted server/database credentials.');process.exit(1);}

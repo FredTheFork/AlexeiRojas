@@ -18,7 +18,7 @@ export default async function handler(req, res) {
       JSON.stringify({
         error: err?.status && err.status < 500
           ? err.message
-          : 'Server startup failed. Visit /api/health or check Vercel Environment Variables.',
+          : 'Server startup failed. Visit /api/health or check your hosting environment variables.',
       })
     );
   }
