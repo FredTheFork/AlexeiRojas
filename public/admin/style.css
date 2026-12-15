@@ -324,3 +324,6 @@ dialog::backdrop{background:#10131288;backdrop-filter:blur(3px)}
  input,textarea,select,.field input,.field select,.field textarea,.search input,.list-tools select{font-size:16px}
  .card-date{min-width:40px}
 }
+.nav-count:empty{display:none}
+.bottom-nav a{position:relative}
+.bottom-nav .nav-count{position:absolute;top:2px;left:calc(50% + 4px);margin:0;display:grid;place-items:center;min-width:17px;min-height:17px;font-size:9px;padding:0 4px;background:var(--ink);color:var(--paper);border-radius:999px}

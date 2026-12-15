@@ -142,13 +142,15 @@ f.querySelectorAll(".fl").forEach(d=>{const i=d.querySelector("input,select,text
 er.textContent=bad?(i.type==="email"&&i.value?"Enter a valid email address.":"This field is required."):"";i.setAttribute("aria-invalid",bad);if(bad)ok=false});
 if(!ok){st.textContent="Please complete the fields marked in red.";f.querySelector("[aria-invalid=true]").focus();return}
 const d=Object.fromEntries(new FormData(f));if(d.website)return;delete d.website;
-b.disabled=true;b.textContent="Sending…";
+for(const k of Object.keys(d))d[k]=d[k].trim();
+st.textContent="";b.disabled=true;b.textContent="Sending…";
 try{
  const submissionId=f.dataset.submissionId || (f.dataset.submissionId=crypto.randomUUID());
  const response=await fetch('/api/enquiries',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({submissionId,type:f.dataset.t,fields:d}),signal:API_TIMEOUT(25000)});
- const result=await response.json();if(!response.ok)throw new Error(result.error || 'Unable to submit.');
+ let result={};try{result=await response.json();}catch{}
+ if(!response.ok)throw new Error(result.error || (response.status===429?'Too many messages. Please try again later.':'Your message could not be sent. Please try again.'));
  f.innerHTML='<p class="ok" role="status">Thank you. Your enquiry has been received and I’ll reply by email.</p>';
-}catch(error){b.disabled=false;b.textContent=f.dataset.l;st.textContent=error.name==='TimeoutError'?'The connection timed out. Please retry; your request will not be duplicated.':error.message || 'Your message could not be sent. Please try again.';}
+}catch(error){b.disabled=false;b.textContent=f.dataset.l;st.textContent=error.name==='TimeoutError'?'The connection timed out. Please retry; your request will not be duplicated.':error instanceof TypeError?'Check your connection and try again. Your message will not be duplicated.':error.message || 'Your message could not be sent. Please try again.';}
 });
 </script>
 </body>

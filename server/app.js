@@ -122,7 +122,8 @@ const fieldsSchema=z.object(Object.fromEntries(fieldNames.map(k=>[k,z.string().m
 const submissionSchema=z.object({submissionId:z.string().uuid(),type:z.enum(['speaking','mentoring','contact']),fields:fieldsSchema});
 function validateSubmission(data){
  const f=data.fields,required=data.type==='speaking'?['name','email','org','event','date','place','format','size','topic']:data.type==='mentoring'?['name','email','session','date','time','who','goal','ok']:['name','email','cat','msg'];
- for(const k of required)if(!f[k]?.trim())throw fail(400,`Please complete ${k}.`);
+ const labels={name:'your name',email:'your email address',org:'your organisation',event:'the event name',place:'the location',format:'the format',size:'the audience size',topic:'the topic',session:'the session type',time:'the preferred time',who:'who the mentoring is for',goal:'what you would like to talk about',cat:'an enquiry subject',msg:'a message'};
+ for(const k of required)if(!f[k]?.trim())throw fail(400,`Please complete ${labels[k]||k}.`);
  if(!z.email().safeParse(f.email).success)throw fail(400,'Enter a valid email address.');
  if(f.date&&!z.iso.date().safeParse(f.date).success)throw fail(400,'Choose a valid date.');
  const choices={format:['Keynote','Panel','Workshop','School or university visit','Interview or fireside chat'],session:['Introductory conversation (15–20 min)','One-to-one mentoring (30–60 min)','Follow-up session'],time:['Morning','Afternoon','Evening'],who:['Myself, I am 18 or over','My child (I am their parent or guardian)'],cat:['Speaking','Mentoring','Media or podcast','Partnership','Football','Education','Social impact','General']};
@@ -142,7 +143,10 @@ app.post('/api/enquiries',wrap(async(req,res)=>{
   const category=data.type==='contact'?clean.cat:data.type==='speaking'?'Speaking':'Mentoring';
   await tx.execute({sql:'INSERT INTO enquiries(id,submission_id,submission_hash,type,category,name,email,organisation,message,fields,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',args:[id,data.submissionId,contentHash,data.type,category,clean.name,clean.email,clean.org||'',clean.msg||clean.goal||clean.topic||'',JSON.stringify(clean),now,now]});
   await activity(tx,id,'created','Enquiry received from the website');
-  await queueEvent(tx,{key:`new:${id}`,enquiryId:id,title:`New ${category.toLowerCase()} enquiry`,notify:prefs.newEnquiries});
+  const preview=(data.type==='speaking'?(clean.topic||clean.msg):data.type==='mentoring'?(clean.goal||clean.msg):(clean.msg||'')).replace(/\s+/g,' ').trim();
+  const who=(clean.org&&clean.org!==clean.name?`${clean.name} · ${clean.org}`:clean.name).slice(0,90);
+  const body=preview?`${who}: ${preview.length>140?preview.slice(0,137)+'…':preview}`:`${who} sent an enquiry from the website.`;
+  await queueEvent(tx,{key:`new:${id}`,enquiryId:id,title:`New ${category.toLowerCase()} enquiry`,body,notify:prefs.newEnquiries});
  });
  res.status(201).json({ok:true,id:savedId});background();
 }));
@@ -258,5 +262,5 @@ app.use('/assets',(req,res,next)=>{res.set('Cache-Control','public, max-age=3153
 app.use('/admin',(req,res,next)=>{res.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://*.push.apple.com https://fcm.googleapis.com https://updates.push.services.mozilla.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'"+(prod?"; frame-ancestors 'none'":""));res.set('Cache-Control',req.path.includes('/assets/')?'public, max-age=31536000, immutable':'no-cache');res.set('Referrer-Policy','no-referrer');next();});
 app.use(express.static(root,{index:'index.html',etag:true}));
 app.get('/admin/{*path}',(req,res)=>res.sendFile(path.join(root,'admin/index.html')));
-app.use((err,req,res,next)=>{const status=err instanceof z.ZodError?400:err.status||500;if(status===500)console.error('request_failed',err.message);res.status(status).json({error:status===500?'Something went wrong. Please try again.':err instanceof z.ZodError?'Please check the information you entered.':err.message});});
+app.use((err,req,res,next)=>{const status=err instanceof z.ZodError?400:err.status?err.status:500;if(status===500)console.error('request_failed',err.message);res.status(status).json({error:status===500?'Something went wrong. Please try again.':err instanceof z.ZodError||err.type==='entity.parse.failed'?'Please check the information you entered.':err.message});});
 export default app;

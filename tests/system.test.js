@@ -121,6 +121,30 @@ test('owner can manually add mentoring clients directly in the PWA',async()=>{
  assert.ok(detail.activity.some(a=>a.body.includes('Added manually')));
 });
 
+test('new website enquiries notify every enabled device with useful details and a direct link',async()=>{
+ await run('DELETE FROM rate_limits');
+ webpush.sendNotification=async(subscription,payload)=>{fakeSends.push(JSON.parse(payload));return {statusCode:201};};
+ const sub={endpoint:'https://web.push.apple.com/team-device',keys:{p256dh:'a'.repeat(80),auth:'a'.repeat(24)}};
+ assert.equal((await request('/api/admin/push/subscribe',{method:'POST',body:{subscription:sub,label:'Team iPhone'}})).status,200);
+ fakeSends.length=0;
+ const data={submissionId:randomUUID(),type:'contact',fields:{name:'Ada Lovelace',email:'ada@example.com',cat:'Partnership',msg:'A partnership idea for schools.\nAcross the UK.'}};
+ const created=await request('/api/enquiries',{method:'POST',auth:false,body:data});
+ assert.equal(created.status,201);
+ await worker();
+ const sent=fakeSends.find(n=>n.tag===`new:${created.data.id}`);
+ assert.ok(sent,'new enquiry push was not sent');
+ assert.equal(sent.title,'New partnership enquiry');
+ assert.match(sent.body,/Ada Lovelace/);
+ assert.match(sent.body,/partnership idea/);
+ assert.ok(!sent.body.includes('\n'));
+ assert.equal(sent.url,`/admin/?enquiry=${created.data.id}`);
+ const row=await request('/api/admin/enquiries/'+created.data.id);
+ assert.equal(row.status,200);assert.equal(row.data.name,'Ada Lovelace');
+ const bad=await request('/api/enquiries',{method:'POST',auth:false,body:{submissionId:randomUUID(),type:'contact',fields:{name:'',email:'x@example.com',cat:'General',msg:'Hi'}}});
+ assert.equal(bad.status,400);assert.equal(bad.data.error,'Please complete your name.');
+ assert.equal((await request('/api/admin/enquiries/'+created.data.id,{method:'DELETE',body:{confirmation:'DELETE'}})).status,200);
+});
+
 test('origin configuration, env sanitisation, and Vercel health diagnostics prevent cold-start crashes',async()=>{
  const saved={
   APP_ORIGIN:process.env.APP_ORIGIN,

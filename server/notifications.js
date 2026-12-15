@@ -48,12 +48,12 @@ export async function dispatch(limit = 40) {
 export async function schedule() {
   const prefs = await preferences(), now = Date.now();
   await atomic(async tx => {
-    const due = (await tx.execute({ sql: "SELECT id,follow_up FROM enquiries WHERE follow_up<=? AND (reminder_for IS NULL OR reminder_for!=follow_up) AND archived=0 AND status!='closed' LIMIT 100", args: [now] })).rows;
-    for (const e of due) { await queueEvent(tx, { key: `follow:${e.id}:${e.follow_up}`, enquiryId: e.id, title: 'Follow-up due', kind: 'followup', notify: prefs.followUps }); await tx.execute({ sql: 'UPDATE enquiries SET reminder_for=? WHERE id=?', args: [e.follow_up, e.id] }); }
+    const due = (await tx.execute({ sql: "SELECT id,follow_up,name FROM enquiries WHERE follow_up<=? AND (reminder_for IS NULL OR reminder_for!=follow_up) AND archived=0 AND status!='closed' LIMIT 100", args: [now] })).rows;
+    for (const e of due) { await queueEvent(tx, { key: `follow:${e.id}:${e.follow_up}`, enquiryId: e.id, title: 'Follow-up due', body: `Time to follow up with ${e.name}.`, kind: 'followup', notify: prefs.followUps }); await tx.execute({ sql: 'UPDATE enquiries SET reminder_for=? WHERE id=?', args: [e.follow_up, e.id] }); }
     const clock = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: prefs.timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value]));
     if (prefs.dailySummary && Number(clock.hour) >= prefs.summaryHour) {
       const n = (await tx.execute("SELECT count(*) AS n FROM enquiries WHERE archived=0 AND status!='closed'")).rows[0].n;
-      if (n) await queueEvent(tx, { key: `summary:${clock.year}-${clock.month}-${clock.day}`, title: 'Your daily inbox summary', body: 'Open Rojas Admin to review your outstanding enquiries.', kind: 'summary' });
+      if (n) await queueEvent(tx, { key: `summary:${clock.year}-${clock.month}-${clock.day}`, title: 'Your daily inbox summary', body: `${n} open ${n === 1 ? 'enquiry' : 'enquiries'} in your inbox.`, kind: 'summary' });
     }
   });
   await run('DELETE FROM sessions WHERE expires_at<?', [now]);

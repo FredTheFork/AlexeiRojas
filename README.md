@@ -29,7 +29,7 @@ npm run dev          # Starts http://localhost:3000/ and /admin/
 - **Private mobile CRM / PWA:** `http://localhost:3000/admin/`
 - **Local dev login:** username `alexeir`, password `password` *(blocked in production)*
 - **Seed fictional sample enquiries (while dev server runs):** `npm run seed:demo`
-- **Syntax & backend integration suite (23 tests):** `npm run check && npm test`
+- **Syntax & backend integration suite (24 tests):** `npm run check && npm test`
 
 ---
 
@@ -57,7 +57,7 @@ npm run dev          # Starts http://localhost:3000/ and /admin/
 │   ├── restore.js            Safe disaster-recovery restore
 │   └── reset-access.js       Trusted CLI owner password / 2FA reset
 ├── tests/
-│   ├── system.test.js        23 automated API, security, PWA client & backup tests
+│   ├── system.test.js        24 automated API, security, PWA client, notification & backup tests
 │   └── *.py                  Optional Playwright responsive & WebKit smoke scripts
 ├── .env.example              Documented environment variable template
 ├── vercel.json               Edge caching, London region (`lhr1`), CSP & cron config
