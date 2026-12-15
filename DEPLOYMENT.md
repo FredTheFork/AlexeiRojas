@@ -13,7 +13,7 @@ The public website and the private admin PWA both run from **one Cloudflare Work
 
 The old Vercel entry (`api/index.js`, `vercel.json`) is still in the repo as an optional fallback, but the Cloudflare Worker is the primary deployment.
 
-> **Current status:** Cloudflare Workers Builds already deployed this Worker on `https://alexeirojas.com` from the latest push to `main`. `/api/health` now returns a JSON `503` listing missing secrets instead of an empty `404`, `/admin/` has the new headers, and `http://` redirects to `https://`. You do **not** need to recreate the Worker. To finish: add the **7 secrets** (Step 4), attach `www.alexeirojas.com` (Step 5), and reset the database password if your existing database still uses an old one (Step 6).
+> **Current status (15 December 2026):** The Worker is deployed on `https://alexeirojas.com`, `www.alexeirojas.com` redirects to the apex, and `/admin/` loads. The Worker is currently missing its database secrets because they were added as plain dashboard variables and a deploy removed them. `/api/health` returns a JSON `503` that names the missing values. Re-add all **seven** values as **Secrets** (Step 4); `keep_vars = true` now prevents a repeat. The Vercel fallback at `https://alexeirojas.vercel.app` still has the secrets and a healthy database, so copy the values from its environment settings. Set `ADMIN_INITIAL_PASSWORD` to `AlexeiRojas2026`; the one-time sync applies it to the existing database. After the secrets are saved, `/api/health` returns `200` and login works.
 
 ---
 
@@ -113,7 +113,7 @@ If your existing Worker was set up with a different deploy command (for example 
 
 ## Step 4 — Add Worker variables and secrets
 
-In **Cloudflare dashboard → your Worker → Settings → Variables and Secrets**, add **all seven** as **Secret** (encrypted) under **Production**. The health check names only the four server secrets it cannot start without; `ADMIN_INITIAL_PASSWORD` is needed to seed an empty database and both VAPID keys are needed for phone push:
+In **Cloudflare dashboard → your Worker → Settings → Variables and Secrets**, add **all seven** as **Secret** (encrypted) under **Production**. Choose the **Secret** type, not **Text**; plain dashboard variables can be removed by a Wrangler deploy. `keep_vars = true` in `wrangler.toml` now protects dashboard values, but secrets are the safer choice. If the values already exist in the Vercel project, copy them from **Vercel → Project → Settings → Environment Variables**. The health check names only the four server secrets it cannot start without; `ADMIN_INITIAL_PASSWORD` is needed to seed an empty database and both VAPID keys are needed for phone push:
 
 | Name | Value |
 |---|---|
