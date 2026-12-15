@@ -33,7 +33,7 @@ npm run dev          # Starts http://localhost:3000/ and /admin/
 - **Local dev login:** username `alexeir` and the password in your local `.env` (`ADMIN_INITIAL_PASSWORD`; a fresh `npm run setup` uses `password`, which is blocked in production)
 - **Seed fictional sample enquiries (while dev server runs):** `npm run seed:demo`
 - **Change a local password:** `NEW_ADMIN_PASSWORD='your-new-password-14+-chars' npm run reset-access`
-- **Syntax check & backend integration suite (24 tests):** `npm run check && npm test` *(if your local `.env` has an `APP_ORIGIN`, run tests with `APP_ORIGIN= npm test`)*
+- **Syntax check & integration suite (27 tests):** `npm run check && npm test` *(if your local `.env` has an `APP_ORIGIN`, run tests with `APP_ORIGIN= npm test`)*
 - **Run the Cloudflare Worker locally:** `npm run dev:cloudflare` (needs a gitignored `.dev.vars`, see [DEPLOYMENT.md](DEPLOYMENT.md))
 - **Deploy to Cloudflare:** `npm run deploy` (or connect the repo with Workers Builds)
 
@@ -44,7 +44,8 @@ npm run dev          # Starts http://localhost:3000/ and /admin/
 ```text
 .
 ├── worker/
-│   └── index.js              Cloudflare Worker: static assets, /api/* via cloudflare:node, cron, redirects
+│   ├── index.js              Cloudflare Worker: static assets, /api/* via cloudflare:node, cron, redirects
+│   └── request.js            Copies CF-Connecting-IP to X-Forwarded-For for Express rate limits
 ├── wrangler.toml             Worker config: assets binding, cron trigger, public vars
 ├── public/
 │   ├── index.html            Pre-rendered public website (~15 KB gzipped)
@@ -70,6 +71,7 @@ npm run dev          # Starts http://localhost:3000/ and /admin/
 │   └── reset-access.js       Trusted CLI owner password / 2FA reset
 ├── tests/
 │   ├── system.test.js        24 automated API, security, PWA client, notification & backup tests
+│   ├── worker.test.js        Cloudflare client-IP and PWA header tests
 │   └── *.py                  Optional Playwright responsive & WebKit smoke scripts
 ├── .env.example              Documented environment variable template
 ├── vercel.json               Optional Vercel config (legacy fallback)

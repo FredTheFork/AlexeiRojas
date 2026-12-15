@@ -13,6 +13,7 @@ run_worker_first = true
 html_handling = "auto-trailing-slash"
 not_found_handling = "none"
 
+# Runs reminders, retries, daily summaries and cleanup every 15 minutes.
 [triggers]
 crons = ["*/15 * * * *"]
 
@@ -24,4 +25,5 @@ NODE_ENV = "production"
 ADMIN_USERNAME = "alexeir"
 APP_ORIGIN = "https://alexeirojas.com,https://www.alexeirojas.com"
 VAPID_SUBJECT = "https://alexeirojas.com/admin/"
+# Status label only; the real schedule is the cron trigger above.
 SCHEDULED_WORKER = "true"

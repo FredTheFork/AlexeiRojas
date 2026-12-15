@@ -13,6 +13,8 @@ The public website and the private admin PWA both run from **one Cloudflare Work
 
 The old Vercel entry (`api/index.js`, `vercel.json`) is still in the repo as an optional fallback, but the Cloudflare Worker is the primary deployment.
 
+> **Current status:** Cloudflare Workers Builds already deployed this Worker on `https://alexeirojas.com` from the latest push to `main`. `/api/health` now returns a JSON `503` listing missing secrets instead of an empty `404`, `/admin/` has the new headers, and `http://` redirects to `https://`. You do **not** need to recreate the Worker. To finish: add the **7 secrets** (Step 4), attach `www.alexeirojas.com` (Step 5), and reset the database password if your existing database still uses an old one (Step 6).
+
 ---
 
 ## What is VAPID, and why do you need it?
@@ -92,7 +94,7 @@ name = "alexei-rojas"
 - **If you already have a Worker serving this site** (the one currently returning the static site), open **Cloudflare dashboard → Workers & Pages**, copy its exact name, and set `name` in `wrangler.toml` to that name. Commit and push.
 - **If you want a new Worker**, keep `name = "alexei-rojas"` and create/import it as described below. You will move the custom domains to it in Step 5.
 
-Connect GitHub with **Workers Builds**:
+If your live `/api/health` already returns JSON (503 or 200) instead of 404, Workers Builds is already connected to this repo — skip the import and just confirm the Worker name and deploy command below. Otherwise connect GitHub with **Workers Builds**:
 
 1. Cloudflare dashboard → **Workers & Pages** → **Create** → **Import a repository** (or open your existing Worker → **Settings → Builds & Deployments** and connect `FredTheFork/AlexeiRojas`).
 2. Repository: `FredTheFork/AlexeiRojas`; production branch: `main`; root directory: `/`.
@@ -111,7 +113,7 @@ If your existing Worker was set up with a different deploy command (for example 
 
 ## Step 4 — Add Worker variables and secrets
 
-In **Cloudflare dashboard → your Worker → Settings → Variables and Secrets**, add these as **Secret** (encrypted) under **Production**:
+In **Cloudflare dashboard → your Worker → Settings → Variables and Secrets**, add **all seven** as **Secret** (encrypted) under **Production**. The health check names only the four server secrets it cannot start without; `ADMIN_INITIAL_PASSWORD` is needed to seed an empty database and both VAPID keys are needed for phone push:
 
 | Name | Value |
 |---|---|
@@ -132,6 +134,8 @@ APP_ORIGIN=https://alexeirojas.com,https://www.alexeirojas.com
 VAPID_SUBJECT=https://alexeirojas.com/admin/
 SCHEDULED_WORKER=true
 ```
+
+`SCHEDULED_WORKER=true` only shows the scheduler as on in admin Settings — the real schedule is the `[triggers] crons` entry in `wrangler.toml`.
 
 CLI alternative (run from your computer after `npx wrangler login`):
 
@@ -172,6 +176,8 @@ npm run deploy            # = wrangler deploy
 ```
 
 Check these in order:
+
+Test on `https://alexeirojas.com`, not on the Worker's `*.workers.dev` URL: login and form posts only accept origins listed in `APP_ORIGIN` (apex and www). To test on `*.workers.dev`, add that HTTPS origin to `APP_ORIGIN` temporarily.
 
 1. `https://alexeirojas.com/api/health` → `{"ok":true,"pushConfigured":true}`
    - Still `404`? The request is not reaching `worker/index.js` — check the Worker name in `wrangler.toml`, the deploy command `npx wrangler deploy`, and that the Worker's build log shows the latest deploy.
