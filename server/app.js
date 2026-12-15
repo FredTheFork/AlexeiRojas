@@ -24,7 +24,9 @@ app.get('/api/health',async(req,res)=>{
  try{
   await init();
   await one('SELECT 1');
-  return res.json({ok:true,pushConfigured:pushConfigured()});
+  const marker=await one("SELECT value FROM settings WHERE key='admin_bootstrap_done'");
+  const initial=cleanEnv('ADMIN_INITIAL_PASSWORD');
+  return res.json({ok:true,pushConfigured:pushConfigured(),syncFlag:cleanEnv('ADMIN_PASSWORD_SYNC')==='true',initialPasswordPresent:Boolean(initial),markerMatchesEnv:Boolean(marker?.value&&initial&&checkPassword(initial,marker.value))});
  }catch(e){
   return res.status(503).json({ok:false,error:e?.status?e.message:'Database connection failed. Check TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.'});
  }
