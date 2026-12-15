@@ -5,6 +5,8 @@
 name = "alexei-rojas"
 main = "worker/index.js"
 compatibility_date = "2026-12-15"
+# Keep variables added in the Cloudflare dashboard when Wrangler deploys.
+keep_vars = true
 
 [assets]
 directory = "./public"
