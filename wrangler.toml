@@ -1,8 +1,8 @@
 # Cloudflare Workers deployment for alexeirojas.com.
 # The Worker serves the static site in ./public and handles /api/* with the
-# existing Express app. Workers Builds requires this name to match the Worker
-# name in the Cloudflare dashboard.
-name = "alexei-rojas"
+# existing Express app. The name matches the Cloudflare Worker service
+# ("alexeirojas") so dashboard links and manual deploys target the same Worker.
+name = "alexeirojas"
 main = "worker/index.js"
 compatibility_date = "2026-12-15"
 # Keep variables added in the Cloudflare dashboard when Wrangler deploys.
@@ -29,5 +29,7 @@ APP_ORIGIN = "https://alexeirojas.com,https://www.alexeirojas.com"
 VAPID_SUBJECT = "https://alexeirojas.com/admin/"
 # Status label only; the real schedule is the cron trigger above.
 SCHEDULED_WORKER = "true"
-# Temporary one-time sync: apply ADMIN_INITIAL_PASSWORD to the existing owner row.
+# Applies ADMIN_INITIAL_PASSWORD as the owner password when the stored password
+# hash does not match that secret. This fixes an existing database on first
+# start and stays inert while the secret is unchanged.
 ADMIN_PASSWORD_SYNC = "true"

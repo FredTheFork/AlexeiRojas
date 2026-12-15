@@ -41,6 +41,15 @@ test('ADMIN_PASSWORD_SYNC applies ADMIN_INITIAL_PASSWORD once to an existing dat
     assert.equal((await one('SELECT enabled FROM subscriptions WHERE id=?', ['d'])).enabled, 0);
     assert.equal(checkPassword('AlexeiRojas2026', (await one('SELECT value FROM settings WHERE key=?', ['admin_bootstrap_done'])).value), true);
 
+    // A legacy unhashed marker must not block the requested reset.
+    db.close();
+    await run("UPDATE settings SET value='1' WHERE key=?", ['admin_bootstrap_done']);
+    await run('UPDATE admins SET password_hash=? WHERE id=1', [passwordHash('legacy-unknown-passphrase')]);
+    await init();
+    admin = await one('SELECT * FROM admins WHERE id=1');
+    assert.equal(checkPassword('AlexeiRojas2026', admin.password_hash), true);
+    assert.equal(checkPassword('AlexeiRojas2026', (await one('SELECT value FROM settings WHERE key=?', ['admin_bootstrap_done'])).value), true);
+
     // A later in-app password change stays even if the schema version is upgraded while the flag is on.
     db.close();
     await run('UPDATE admins SET password_hash=? WHERE id=1', [passwordHash('in-app-changed-passphrase')]);

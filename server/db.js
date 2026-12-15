@@ -16,26 +16,32 @@ export function allowedOrigins() {
   return [...new Set(appOrigin.split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean))];
 }
 
+// New Turso databases can print a turso:// URL. The HTTP client uses https://.
+export function normalizeDatabaseUrl(raw = cleanEnv('TURSO_DATABASE_URL')) {
+  const url = (raw || '').trim();
+  return /^turso:\/\//i.test(url) ? `https://${url.slice('turso://'.length)}` : url;
+}
+
 export function configIssues() {
   const production = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
   if (!production) return [];
   const issues = [];
-  const dbUrl = cleanEnv('TURSO_DATABASE_URL');
+  const dbUrl = normalizeDatabaseUrl();
   const dbToken = cleanEnv('TURSO_AUTH_TOKEN');
   const encKey = cleanEnv('ENCRYPTION_KEY');
   const cronSecret = cleanEnv('CRON_SECRET');
   const origins = allowedOrigins();
 
   if (!dbUrl) issues.push('TURSO_DATABASE_URL is missing.');
-  else if (!/^(libsql|https|wss):\/\//i.test(dbUrl)) issues.push('TURSO_DATABASE_URL must start with libsql:// or https://.');
+  else if (!/^(libsql|https|wss):\/\//i.test(dbUrl)) issues.push('TURSO_DATABASE_URL must start with libsql://, turso://, or https://.');
 
   if (!dbToken) issues.push('TURSO_AUTH_TOKEN is missing.');
 
   if (!encKey) issues.push('ENCRYPTION_KEY is missing.');
   else if (!/^[0-9a-f]{64}$/i.test(encKey)) issues.push('ENCRYPTION_KEY must be 64 hex characters.');
 
-  if (!cronSecret) issues.push('CRON_SECRET is missing.');
-  else if (cronSecret.length < 16) issues.push('CRON_SECRET must be at least 16 characters.');
+  // Optional: Cloudflare's cron trigger runs without it. It only protects /api/cron.
+  if (cronSecret && cronSecret.length < 16) issues.push('CRON_SECRET must be at least 16 characters.');
 
   if (origins.length && !origins.every(o => /^https:\/\/[^/]+$/i.test(o))) {
     issues.push('APP_ORIGIN must be an https:// origin without a path or trailing slash.');
@@ -49,7 +55,7 @@ let clientInstance;
 let clientKey;
 
 async function getClient() {
-  const remoteUrl = cleanEnv('TURSO_DATABASE_URL');
+  const remoteUrl = normalizeDatabaseUrl();
   const authToken = cleanEnv('TURSO_AUTH_TOKEN');
   const url = remoteUrl || 'file:data/rojas.db';
   const nextKey = `${url}|${authToken}`;
@@ -153,8 +159,9 @@ async function applyOneTimePasswordSync() {
     return false;
   }
   const done = await one('SELECT value FROM settings WHERE key=?', [BOOTSTRAP_MARKER]);
-  // Older databases used the fixed value '1'; keep that as "already applied".
-  if (done?.value && (!done.value.includes(':') || checkPassword(password, done.value))) return false;
+  // Only a stored hash that matches this secret means the reset already ran.
+  // A missing value or a legacy '1' marker lets the requested reset run once.
+  if (done?.value && checkPassword(password, done.value)) return false;
   await atomic(async tx => {
     await tx.execute({
       sql: "UPDATE admins SET username=?,password_hash=?,mfa_secret=NULL,mfa_pending=NULL,mfa_step=-1,recovery_hashes='[]' WHERE id=1",
@@ -173,7 +180,7 @@ async function applyOneTimePasswordSync() {
 async function migrate() {
   const issues = configIssues();
   if (issues.length) {
-    throw configError(`Server setup incomplete (${issues.join(' ')}) Add the missing variables in your hosting settings (Cloudflare Worker variables and secrets, or Vercel) and redeploy.`);
+    throw configError(`Server setup incomplete (${issues.join(' ')}) Add the missing values in Cloudflare (Worker -> Settings -> Variables and Secrets) and redeploy.`);
   }
 
   try {
@@ -217,7 +224,7 @@ async function migrate() {
       const production = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
       const initialPass = cleanEnv('ADMIN_INITIAL_PASSWORD');
       if (production && !validInitialPassword(initialPass)) {
-        throw configError('Set ADMIN_INITIAL_PASSWORD (at least 12 characters, not "password") in your hosting environment variables and redeploy.');
+        throw configError('Set ADMIN_INITIAL_PASSWORD (at least 12 characters, not "password") in Cloudflare Worker secrets and redeploy.');
       }
       await run('INSERT OR IGNORE INTO admins(id,username,password_hash,created_at) VALUES(1,?,?,?)', [
         cleanEnv('ADMIN_USERNAME') || 'alexeir',
@@ -231,7 +238,7 @@ async function migrate() {
   } catch (err) {
     if (err?.status) throw err;
     console.error('db_init_failed', err?.message || err);
-    throw configError('Database connection failed. Verify TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in your hosting environment variables and redeploy.');
+    throw configError('Database connection failed. Verify TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in your Cloudflare Worker secrets and redeploy.');
   }
 }
 

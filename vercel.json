@@ -1,8 +1,5 @@
 {
   "version": 2,
-  "env": {
-    "ADMIN_PASSWORD_SYNC": "true"
-  },
   "buildCommand": "node --check api/index.js && node --check server/app.js && node --check server/db.js && node --check public/admin/app.js",
   "outputDirectory": "public",
   "regions": ["lhr1"],
@@ -104,12 +101,6 @@
           "value": "strict-origin-when-cross-origin"
         }
       ]
-    }
-  ],
-  "crons": [
-    {
-      "path": "/api/cron",
-      "schedule": "0 8 * * *"
     }
   ]
 }

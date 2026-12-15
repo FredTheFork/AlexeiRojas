@@ -14,7 +14,7 @@ process.env.ADMIN_USERNAME='alexeir';
 process.env.CRON_SECRET='automated-test-secret';
 const keys=webpush.generateVAPIDKeys();process.env.VAPID_PUBLIC_KEY=keys.publicKey;process.env.VAPID_PRIVATE_KEY=keys.privateKey;
 const {default:app}=await import('../server/app.js');
-const {db,one,run,allowedOrigins,cleanEnv,configIssues}=await import('../server/db.js');
+const {db,one,run,allowedOrigins,cleanEnv,configIssues,normalizeDatabaseUrl}=await import('../server/db.js');
 const {worker,dispatch}=await import('../server/notifications.js');
 let server,base,cookie,csrf,id,submissionId,secret,recovery,spareRecovery,thirdRecovery;
 const fakeSends=[];webpush.sendNotification=async(subscription,payload)=>{fakeSends.push(JSON.parse(payload));return {statusCode:201};};
@@ -154,6 +154,7 @@ test('origin configuration, env sanitisation, and Vercel health diagnostics prev
   TURSO_DATABASE_URL:process.env.TURSO_DATABASE_URL,
   TURSO_AUTH_TOKEN:process.env.TURSO_AUTH_TOKEN,
   ENCRYPTION_KEY:process.env.ENCRYPTION_KEY,
+  CRON_SECRET:process.env.CRON_SECRET,
  };
  try{
   delete process.env.APP_ORIGIN;
@@ -165,12 +166,18 @@ test('origin configuration, env sanitisation, and Vercel health diagnostics prev
   assert.equal(cleanEnv('ENCRYPTION_KEY'),'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
 
   process.env.VERCEL='1';
-  delete process.env.TURSO_DATABASE_URL;
+  process.env.TURSO_DATABASE_URL='turso://example-org.turso.io';
+  assert.equal(normalizeDatabaseUrl(),'https://example-org.turso.io');
   delete process.env.TURSO_AUTH_TOKEN;
   delete process.env.APP_ORIGIN;
-  const issues=configIssues();
-  assert.ok(issues.some(i=>i.includes('TURSO_DATABASE_URL')));
+  delete process.env.CRON_SECRET;
+  let issues=configIssues();
+  assert.ok(!issues.some(i=>i.includes('TURSO_DATABASE_URL')));
   assert.ok(issues.some(i=>i.includes('TURSO_AUTH_TOKEN')));
+  assert.ok(!issues.some(i=>i.includes('CRON_SECRET')));
+  delete process.env.TURSO_DATABASE_URL;
+  issues=configIssues();
+  assert.ok(issues.some(i=>i.includes('TURSO_DATABASE_URL')));
 
   const health=await fetch(base+'/api/health');
   assert.equal(health.status,503);

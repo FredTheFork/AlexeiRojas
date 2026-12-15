@@ -1,131 +1,101 @@
-# Production Deployment Guide — Cloudflare Workers + Turso (`alexeirojas.com`)
+# Cloudflare + Turso Setup — `alexeirojas.com`
 
-The public website and the private admin PWA both run from **one Cloudflare Worker** (`worker/index.js`):
+The website, admin app, API, reminders and push alerts run on **Cloudflare**.
+The database runs on **Turso**. You do not need Vercel.
 
 | Part | What serves it |
 |---|---|
-| Public site (`/`, `/assets/*`) and `/admin/` PWA shell | Static files in `public/`, served through **Workers Static Assets** (`env.ASSETS`), with caching/security headers from `public/_headers`. |
-| API (`/api/*`) | The existing Express app (`server/app.js`), run inside the same Worker through `cloudflare:node` (`handleAsNodeRequest`). |
-| Database | **Turso (libSQL)** over HTTPS. |
-| Instant push after a new form submission | Cloudflare `ctx.waitUntil()` — the Worker keeps running after the HTTP response to queue and send the push. |
-| Follow-up reminders, retries, daily summary, cleanup | Cloudflare **Cron Trigger** in `wrangler.toml`: every 15 minutes (`*/15 * * * *`). |
+| Public site (`/`, `/assets/*`) and `/admin/` app | Static files in `public/`, served by the Cloudflare Worker (`env.ASSETS`) with headers from `public/_headers`. |
+| API (`/api/*`) | The Express app (`server/app.js`), run inside the same Worker through `cloudflare:node`. |
+| Database | Turso (libSQL) over HTTPS. |
+| New-enquiry push alerts | Cloudflare `ctx.waitUntil()` sends the push after the form response. |
+| Follow-up reminders, retries, daily summary, cleanup | Cloudflare cron trigger every 15 minutes (`wrangler.toml`). |
 | `www.alexeirojas.com` and plain `http://` | Redirected with `301` to `https://alexeirojas.com` by the Worker. |
 
-The old Vercel entry (`api/index.js`, `vercel.json`) is still in the repo as an optional fallback, but the Cloudflare Worker is the primary deployment.
-
-> **Current status (15 December 2026):** The Worker is deployed on `https://alexeirojas.com`, `www.alexeirojas.com` redirects to the apex, and `/admin/` loads. The Worker is currently missing its database secrets because they were added as plain dashboard variables and a deploy removed them. `/api/health` returns a JSON `503` that names the missing values. Re-add all **seven** values as **Secrets** (Step 4); `keep_vars = true` now prevents a repeat. The Vercel fallback at `https://alexeirojas.vercel.app` still has the secrets and a healthy database, so copy the values from its environment settings. Set `ADMIN_INITIAL_PASSWORD` to `AlexeiRojas2026`; the one-time sync applies it to the existing database. After the secrets are saved, `/api/health` returns `200` and login works.
+The repo still has the old Vercel files as an optional fallback. They are not needed and can be ignored.
 
 ---
 
-## What is VAPID, and why do you need it?
+## Simple setup: add 6 values to Cloudflare
 
-**VAPID** stands for *Voluntary Application Server Identification*. It is a **public/private key pair** that identifies your website's server to the push services run by Apple (iPhone), Google (Chrome/Android) and Mozilla (Firefox). It is not an account, not a password, not a paid service, and it sends no emails or SMS.
+You need **6 secret values** in Cloudflare:
 
-- **Public key** (`VAPID_PUBLIC_KEY`): given to the browser/phone when someone taps **Enable notifications**. Safari/Chrome stores it with the subscription.
-- **Private key** (`VAPID_PRIVATE_KEY`): stays secret on the server (a Cloudflare Worker secret). Every push message is signed with it.
-- When your Worker sends a notification, Apple/Google checks that the signature matches the public key the phone subscribed with. That proves the message came from your server, so the push service accepts it and shows the alert on the lock screen.
-- **`VAPID_SUBJECT`**: a contact identifier for the push service (set to `https://alexeirojas.com/admin/`).
+- 2 from Turso: database URL and token.
+- 3 from one script: encryption key and two phone-notification keys.
+- 1 owner password: `AlexeiRojas2026` for now.
 
-You only need VAPID for **phone lock-screen notifications**. Without it, the forms, admin login and inbox still work, but `pushConfigured` is `false` and phones cannot subscribe.
+You do **not** need to copy any old Vercel values. Vercel hides secret values after saving, and we can make new ones instead.
 
-**Rules for VAPID keys:**
+### Step 0 — Delete Vercel first (recommended)
 
-1. Generate them once, keep them stable across deploys. The repo ignores `.env` and `.dev.vars`; never commit the private key or paste it in chat.
-2. If you replace the keys, existing phones stop receiving push. Delete/re-add the Home Screen app or turn notifications off and on again to resubscribe.
-3. If you already had a Vercel deployment with subscribed phones, **reuse the existing `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` from Vercel** so those phones keep working. If you start fresh, generate a new pair.
-4. Generate a pair with `npm run generate-secrets` (also creates `ENCRYPTION_KEY` and `CRON_SECRET`) or `npx web-push generate-vapid-keys --json`.
+The old Vercel deployment still has the hidden password-sync setting and a daily cron. Either one can reset your database password away from `AlexeiRojas2026` until Vercel is removed or redeployed without that setting.
 
----
+1. Open <https://vercel.com/planning-index/alexeirojas/settings>.
+2. Scroll to **Danger Zone → Delete Project**.
 
-## Step 1 — Turso database (2 minutes)
+This does not touch Turso or Cloudflare. The repo files `vercel.json` and `api/` are only an old fallback. `vercel.json` no longer applies the password sync or runs a cron.
 
-Use your existing Turso database if you already created one for this site. Otherwise:
+### Step 1 — Get 2 values from Turso
+
+1. Sign in at <https://app.turso.tech>.
+2. Open your existing database. If you do not have one, click **New Database**, name it `alexei-rojas`, and choose a region near London (for example `lhr`).
+3. Copy the **database URL**. It starts with `libsql://` (for example `libsql://alexei-rojas-yourname.turso.io`). A `turso://` or `https://` URL also works; the app converts `turso://` to `https://`.
+4. Create and copy an **auth token** for that database. Keep the token somewhere safe.
+
+If you reuse your existing database, your enquiries stay. If you create a new database, it starts empty and the app creates its tables automatically.
+
+CLI alternative:
 
 ```sh
-# Install the Turso CLI (macOS / Linux)
-curl -sSfL https://get.tur.so/install.sh | bash
-
-turso auth signup          # or: turso auth login
-turso db create alexei-rojas --location lhr
-
-# Copy these two values:
-turso db show alexei-rojas --url        # libsql://...
-turso db tokens create alexei-rojas     # auth token
+turso db show alexei-rojas --url       # libsql://...
+turso db tokens create alexei-rojas    # auth token
 ```
 
-The app creates its tables automatically on first connection.
+### Step 2 — Make 3 security keys
 
-> If you already have a database with real enquiries, **keep it**. Reuse its `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and the same `ENCRYPTION_KEY` (changing `ENCRYPTION_KEY` makes existing encrypted fields unreadable).
-
----
-
-## Step 2 — Generate production secrets (1 minute)
-
-On your computer, in the project folder:
+On your computer, in the project folder, run:
 
 ```sh
-npm ci
-npm run generate-secrets
+node scripts/generate-secrets.js
 ```
 
-It prints:
+It prints three lines:
 
 ```text
 ENCRYPTION_KEY=...
-CRON_SECRET=...
 VAPID_PUBLIC_KEY=...
 VAPID_PRIVATE_KEY=...
 ```
 
-`ENCRYPTION_KEY` must be 64 hex characters. `CRON_SECRET` must be at least 16 characters. If you already have these values from Vercel, reuse `ENCRYPTION_KEY` and the VAPID keys (see the VAPID notes above).
+- `ENCRYPTION_KEY` protects two-step verification data.
+- The two VAPID keys let Apple, Google and Mozilla show phone notifications.
+- Never commit these values. Never paste them in chat.
 
-Choose the owner password for Alexéi. Rules: at least 14 characters, must not contain the word `password`. The password for now is shared separately in chat; change it to a long private passphrase later with the reset command below.
+The owner password for now is `AlexeiRojas2026`.
 
----
+### Step 3 — Add the 6 values to Cloudflare
 
-## Step 3 — Connect the repository to the Cloudflare Worker
-
-The Worker name in `wrangler.toml` **must match the Cloudflare Worker name** shown in the Cloudflare dashboard:
-
-```toml
-name = "alexei-rojas"
-```
-
-- **If you already have a Worker serving this site** (the one currently returning the static site), open **Cloudflare dashboard → Workers & Pages**, copy its exact name, and set `name` in `wrangler.toml` to that name. Commit and push.
-- **If you want a new Worker**, keep `name = "alexei-rojas"` and create/import it as described below. You will move the custom domains to it in Step 5.
-
-If your live `/api/health` already returns JSON (503 or 200) instead of 404, Workers Builds is already connected to this repo — skip the import and just confirm the Worker name and deploy command below. Otherwise connect GitHub with **Workers Builds**:
-
-1. Cloudflare dashboard → **Workers & Pages** → **Create** → **Import a repository** (or open your existing Worker → **Settings → Builds & Deployments** and connect `FredTheFork/AlexeiRojas`).
-2. Repository: `FredTheFork/AlexeiRojas`; production branch: `main`; root directory: `/`.
-3. Build settings:
-   - **Build command:** leave empty (optional: `npm run check`)
-   - **Deploy command:** `npx wrangler deploy`
-4. Save. Workers Builds installs dependencies from `package-lock.json` and runs `npx wrangler deploy`, which reads `wrangler.toml`:
-   - static assets from `./public` bound as `ASSETS`,
-   - `worker/index.js` as the Worker entry,
-   - `/api/*` routed to Express through `cloudflare:node`,
-   - cron trigger `*/15 * * * *`.
-
-If your existing Worker was set up with a different deploy command (for example an asset-only upload), change the deploy command to `npx wrangler deploy` so the API code in `worker/index.js` is uploaded too. The live "HTTP 404 on `/api/*`" problem happens when only static files are deployed without the Worker script.
-
----
-
-## Step 4 — Add Worker variables and secrets
-
-In **Cloudflare dashboard → your Worker → Settings → Variables and Secrets**, add **all seven** as **Secret** (encrypted) under **Production**. Choose the **Secret** type, not **Text**; plain dashboard variables can be removed by a Wrangler deploy. `keep_vars = true` in `wrangler.toml` now protects dashboard values, but secrets are the safer choice. If the values already exist in the Vercel project, copy them from **Vercel → Project → Settings → Environment Variables**. The health check names only the four server secrets it cannot start without; `ADMIN_INITIAL_PASSWORD` is needed to seed an empty database and both VAPID keys are needed for phone push:
+1. Open your Worker: [alexeirojas production](https://dash.cloudflare.com/440220afc0cd32d97acb30c18a331dcc/workers/services/view/alexeirojas/production).
+2. Go to **Settings → Variables and Secrets**.
+3. Click **Add**. Set **Type** to **Secret** (not Text).
+4. Add these six values. Use **Add variable** to add each one:
 
 | Name | Value |
 |---|---|
-| `TURSO_DATABASE_URL` | `libsql://...` from Step 1 (must start with `libsql://` or `https://`) |
-| `TURSO_AUTH_TOKEN` | Turso token from Step 1 |
-| `ADMIN_INITIAL_PASSWORD` | the owner password (seeds a brand-new empty database only) |
-| `ENCRYPTION_KEY` | 64-character hex string from Step 2 (or existing Vercel value) |
-| `CRON_SECRET` | 32+ character secret from Step 2 |
-| `VAPID_PUBLIC_KEY` | public key from Step 2 (or existing Vercel value) |
-| `VAPID_PRIVATE_KEY` | private key from Step 2 (or existing Vercel value) |
+| `TURSO_DATABASE_URL` | Database URL from Turso (`libsql://...`, `turso://...` or `https://...`) |
+| `TURSO_AUTH_TOKEN` | Auth token from Turso |
+| `ADMIN_INITIAL_PASSWORD` | `AlexeiRojas2026` |
+| `ENCRYPTION_KEY` | From the script |
+| `VAPID_PUBLIC_KEY` | From the script |
+| `VAPID_PRIVATE_KEY` | From the script |
 
-These public settings are already in `wrangler.toml` `[vars]` and do not need to be added by hand:
+5. Click **Deploy**.
+
+Notes:
+
+- Choose **Secret** for all six. This hides the values and keeps them safe across deploys.
+- `CRON_SECRET` is **not** needed. Cloudflare's cron runs reminders without it. It is only for manual `/api/cron` calls.
+- These public settings are already in `wrangler.toml` `[vars]` and do not need to be added by hand:
 
 ```text
 NODE_ENV=production
@@ -133,107 +103,150 @@ ADMIN_USERNAME=alexeir
 APP_ORIGIN=https://alexeirojas.com,https://www.alexeirojas.com
 VAPID_SUBJECT=https://alexeirojas.com/admin/
 SCHEDULED_WORKER=true
+ADMIN_PASSWORD_SYNC=true
 ```
 
-`SCHEDULED_WORKER=true` only shows the scheduler as on in admin Settings — the real schedule is the `[triggers] crons` entry in `wrangler.toml`.
-
-CLI alternative (run from your computer after `npx wrangler login`):
+CLI alternative (run after `npx wrangler login`):
 
 ```sh
 npx wrangler secret put TURSO_DATABASE_URL
 npx wrangler secret put TURSO_AUTH_TOKEN
 npx wrangler secret put ADMIN_INITIAL_PASSWORD
 npx wrangler secret put ENCRYPTION_KEY
-npx wrangler secret put CRON_SECRET
 npx wrangler secret put VAPID_PUBLIC_KEY
 npx wrangler secret put VAPID_PRIVATE_KEY
 npx wrangler deploy
 ```
 
+### Step 4 — Check health and sign in
+
+Wait about one minute after you click **Deploy**.
+
+1. Open <https://alexeirojas.com/api/health>. You should see:
+
+   ```json
+   {"ok":true,"pushConfigured":true}
+   ```
+
+   This first request also creates the tables and applies the password. If you see `503`, the `issues` list names a missing or invalid secret. Fix it in Cloudflare and click **Deploy** again.
+2. Open <https://alexeirojas.com/admin/>.
+3. Sign in with username `alexeir` and password `AlexeiRojas2026`.
+4. Submit a test form on the public site. It should appear in the admin inbox in a second or two.
+
+If login says **"Username or password is incorrect"**:
+
+- Open `/api/health` first and make sure it returns `200`.
+- Check that `ADMIN_INITIAL_PASSWORD` is exactly `AlexeiRojas2026` (capital A, capital R, digits 2026).
+- Check that `ADMIN_PASSWORD_SYNC = "true"` is still in `wrangler.toml`.
+
+### Step 5 — Turn on phone notifications again
+
+The new notification keys and the password reset disconnect old phones. Old Vercel installs also used a different address.
+
+1. On the iPhone, delete any old **Rojas Admin** icon that opens a Vercel address.
+2. Open <https://alexeirojas.com/admin/> in **Safari**.
+3. Tap **Share → Add to Home Screen**. Keep **Open as Web App** on.
+4. Open the **Rojas Admin** icon and sign in.
+5. Go to **Settings → Enable notifications → Allow**.
+6. Tap **Send test** and lock the phone. The alert should appear on the lock screen.
+7. Optional: enable **2-step verification** and save the recovery codes.
+
 ---
 
-## Step 5 — Attach `alexeirojas.com` and `www.alexeirojas.com`
+## What happens with an existing database
 
-In **Cloudflare dashboard → your Worker → Settings → Domains & Routes**:
+`ADMIN_PASSWORD_SYNC = "true"` is in `wrangler.toml`. When the Worker starts with a database that already has an owner:
+
+- It sets the username to `alexeir` and the password to `ADMIN_INITIAL_PASSWORD` (`AlexeiRojas2026`).
+- It clears two-step verification, signs out all sessions, and disables old push devices.
+- It saves a hash of the password as `admin_bootstrap_done`. Later starts do nothing while the secret is the same, so a password change inside the admin stays.
+
+For a new empty database, the first start creates the owner with the same username and password.
+
+Using new `ENCRYPTION_KEY` and VAPID values with an old database is safe. Two-step verification is the only encrypted data, and the reset clears it. Old enquiries stay. You re-enable notifications in Step 5.
+
+If you later need to reset the password again: change the `ADMIN_INITIAL_PASSWORD` secret in Cloudflare, click **Deploy**, and open `/api/health`. The new secret resets the password and clears 2FA, sessions and push devices.
+
+---
+
+## What is VAPID?
+
+**VAPID** stands for *Voluntary Application Server Identification*. It is a public/private key pair that tells Apple, Google and Mozilla that a phone notification came from your server.
+
+- **Public key** (`VAPID_PUBLIC_KEY`): given to the phone when someone taps **Enable notifications**.
+- **Private key** (`VAPID_PRIVATE_KEY`): stays in Cloudflare as a secret. It signs each push message.
+- **`VAPID_SUBJECT`**: a contact address for the push service. It is set to `https://alexeirojas.com/admin/` in `wrangler.toml`.
+
+VAPID is not an account, not a payment, and sends no emails or SMS. Without it, forms, login and the inbox still work, but phones cannot get push alerts.
+
+Rules for VAPID keys:
+
+1. Generate them once. Keep them stable across deploys. Never commit the private key.
+2. If you replace the keys, every phone must turn notifications off and on again.
+3. Generate a new pair with `node scripts/generate-secrets.js` (also creates `ENCRYPTION_KEY`) or `npx web-push generate-vapid-keys --json`.
+
+---
+
+## Start from zero (new Worker or new domain)
+
+If the Worker and domain are already live, skip this section.
+
+### Connect GitHub with Workers Builds
+
+The Worker name in `wrangler.toml` is `alexeirojas` and must match the Cloudflare Worker name.
+
+If `/api/health` returns JSON (`503` or `200`), Workers Builds is already connected. If it returns `404`, connect or fix it:
+
+1. Cloudflare dashboard → **Workers & Pages** → **Create** → **Import a repository** (or open the Worker → **Settings → Builds & Deployments** and connect `FredTheFork/AlexeiRojas`).
+2. Repository: `FredTheFork/AlexeiRojas`; production branch: `main`; root directory: `/`.
+3. Build command: leave empty (optional: `npm run check`).
+4. Deploy command: `npx wrangler deploy`.
+5. Save. Workers Builds installs from `package-lock.json` and deploys from `wrangler.toml`:
+   - static assets from `./public` as `ASSETS`,
+   - `worker/index.js` as the Worker entry (API through `cloudflare:node`),
+   - cron trigger `*/15 * * * *`.
+
+### Attach `alexeirojas.com` and `www.alexeirojas.com`
+
+Cloudflare dashboard → the Worker → **Settings → Domains & Routes**:
 
 1. **Add → Custom domain → `alexeirojas.com`**.
 2. **Add → Custom domain → `www.alexeirojas.com`**.
-3. If Cloudflare says a DNS record for a hostname already exists, delete the old conflicting `A` / `AAAA` / `CNAME` record for that hostname in **DNS → Records**, then add the custom domain again. (Cloudflare creates the correct records and SSL certificate automatically.)
-4. If the domains are currently attached to an old Cloudflare Pages project or a different Worker, remove them there first. A hostname can only point to one Worker.
-5. The Worker redirects `www.alexeirojas.com` to `https://alexeirojas.com` (301) and redirects `http://` to `https://`. No separate redirect rules are needed. This also fixes the old `www` 522 error because the Worker now answers directly.
+3. If Cloudflare says a DNS record already exists, delete the old conflicting `A`, `AAAA` or `CNAME` record for that host in **DNS → Records**, then add the custom domain again. Cloudflare creates the correct records and SSL certificate.
+4. If an old Pages project or another Worker still holds the hostname, remove it there first.
+5. The Worker redirects `www.alexeirojas.com` to `https://alexeirojas.com` and `http://` to `https://`. No extra redirect rules are needed.
 
-Keep DNS proxied (orange cloud) on Cloudflare. SSL/TLS mode: **Full (strict)** or **Automatic**.
+Keep DNS proxied (orange cloud). SSL/TLS mode: **Full (strict)** or **Automatic**.
 
----
+### Deploy and verify
 
-## Step 6 — Deploy and verify
-
-Workers Builds deploys automatically on every push to `main`. To deploy manually from your computer:
+Every push to `main` deploys through Workers Builds. Manual deploy from your computer:
 
 ```sh
 npx wrangler login
-npm run deploy            # = wrangler deploy
+npm run deploy
 ```
 
-Check these in order:
-
-Test on `https://alexeirojas.com`, not on the Worker's `*.workers.dev` URL: login and form posts only accept origins listed in `APP_ORIGIN` (apex and www). To test on `*.workers.dev`, add that HTTPS origin to `APP_ORIGIN` temporarily.
+Test on `https://alexeirojas.com`, not on a `*.workers.dev` URL. Production only accepts the origins in `APP_ORIGIN`.
 
 1. `https://alexeirojas.com/api/health` → `{"ok":true,"pushConfigured":true}`
-   - Still `404`? The request is not reaching `worker/index.js` — check the Worker name in `wrangler.toml`, the deploy command `npx wrangler deploy`, and that the Worker's build log shows the latest deploy.
-   - `503`? Open the JSON; `issues` lists the missing or invalid Worker secret.
-2. `https://www.alexeirojas.com/` → redirects to `https://alexeirojas.com/`.
-3. `https://alexeirojas.com/admin/` loads, and login with username `alexeir` + the owner password succeeds.
-4. Submit a test enquiry from the public site; it appears in the admin inbox within a second or two.
-5. Open `/admin/` → **Settings**: notification status should show push configured, and **Send test** should deliver after enabling it on the iPhone (Step 8).
-
-### If login is rejected (existing database has an old password)
-
-`ADMIN_INITIAL_PASSWORD` seeds a **brand-new empty** database. It does not change an existing owner row by itself. To apply the current `ADMIN_INITIAL_PASSWORD` secret to an existing database **once**, add this line under `[vars]` in `wrangler.toml` and deploy:
-
-```toml
-ADMIN_PASSWORD_SYNC = "true"
-```
-
-On the next start, the Worker updates the owner username and password to `ADMIN_USERNAME` and `ADMIN_INITIAL_PASSWORD`, clears two-step verification, signs out all sessions, disables push devices, and writes the setting `admin_bootstrap_done`. It never runs again for that database, so later password changes in the admin stay in place. The `ADMIN_INITIAL_PASSWORD` secret must be at least 12 characters and not `password`; if it is missing or weak, the sync is skipped and a warning is logged. Remove `ADMIN_PASSWORD_SYNC` after the reset (or leave it off for new databases). Re-enable two-step verification in Settings after you sign in.
-
-Alternatively, reset from your computer with the database credentials and encryption key (use the same `ENCRYPTION_KEY` as the Worker):
-
-```sh
-TURSO_DATABASE_URL='libsql://...' \
-TURSO_AUTH_TOKEN='...' \
-ENCRYPTION_KEY='<64-hex>' \
-NEW_ADMIN_PASSWORD='<new password, at least 14 characters>' \
-npm run reset-access
-```
-
-This updates the owner password and signs out all sessions/push devices. Sign in again on the phone and turn notifications back on. `NEW_ADMIN_PASSWORD` must be at least 14 characters and must not contain the word `password`.
+2. `https://www.alexeirojas.com/` → redirects to `https://alexeirojas.com/`
+3. `https://alexeirojas.com/admin/` loads; login works.
+4. Test form submission shows in the inbox.
+5. Settings shows push keys configured; **Send test** reaches the iPhone.
 
 ---
 
-## Step 7 — Background jobs and reminders
+## Background jobs and reminders
 
-- **New enquiry alerts:** instant. The Worker uses `ctx.waitUntil()` after saving the form so push delivery does not delay the visitor's form submission.
-- **Follow-up reminders, push retries, daily summary, session cleanup:** Cloudflare Cron Trigger every 15 minutes (`*/15 * * * *`, UTC), configured in `wrangler.toml`. No external cron service is needed.
-- You can check the last run time and queued/failed alerts in `/admin/` → Settings/Notifications.
-- `/api/cron` (with header `Authorization: Bearer <CRON_SECRET>`) still exists if you ever want to trigger the worker manually or from an external scheduler.
-
----
-
-## Step 8 — Install on Alexéi's iPhone
-
-1. iOS **16.4 or newer**.
-2. Open `https://alexeirojas.com/admin/` in **Safari** (not an in-app browser).
-3. **Share → Add to Home Screen** (keep **Open as Web App** on) → **Add**.
-4. Open the **Rojas Admin** icon, sign in.
-5. **Settings → Enable notifications → Allow**, then **Send test** and lock the phone.
-6. Optional: **Enable 2-step** and save the recovery codes.
-
-> If the icon was previously installed from a Vercel URL or another domain, delete that old icon and install it again from `https://alexeirojas.com/admin/`. Push subscriptions are tied to the exact domain and to the VAPID key pair. All data stays in Turso.
+- **New enquiry alerts:** instant. The Worker uses `ctx.waitUntil()` after saving the form.
+- **Follow-up reminders, push retries, daily summary, session cleanup:** Cloudflare cron every 15 minutes (`*/15 * * * *`, UTC) from `wrangler.toml`. No external cron service is needed.
+- Check the last run time and queued/failed alerts in `/admin/` → Settings.
+- `/api/cron` still exists for manual calls. It needs `Authorization: Bearer <CRON_SECRET>` and is disabled when `CRON_SECRET` is not set.
 
 ---
 
-## Backups and access recovery
+## Backups and password recovery
 
 ```sh
 # Portable JSON snapshot (set TURSO_DATABASE_URL + TURSO_AUTH_TOKEN in .env or shell)
@@ -242,16 +255,18 @@ npm run backup -- /secure/path/rojas-backup.json
 # Restore into a database (requires the matching ENCRYPTION_KEY)
 CONFIRM_RESTORE=ERASE_AND_RESTORE npm run restore -- /secure/path/rojas-backup.json
 
-# Change the owner password (14+ characters; add RESET_MFA=CONFIRM only if 2FA is lost)
+# Change the owner password from the CLI (14+ characters; add RESET_MFA=CONFIRM only if 2FA is lost)
 NEW_ADMIN_PASSWORD='a-new-long-private-passphrase' npm run reset-access
 ```
+
+The simple password reset is in Cloudflare: change the `ADMIN_INITIAL_PASSWORD` secret, click **Deploy**, then open `/api/health`.
 
 ---
 
 ## Local Cloudflare testing (optional)
 
 1. Start a local libSQL server in a separate terminal (needs the Turso CLI with `sqld` installed): `turso dev --db-file /tmp/rojas.db --port 8080`.
-2. Create a gitignored `.dev.vars` in the project root with the test values:
+2. Create a gitignored `.dev.vars` in the project root with test values:
 
    ```text
    TURSO_DATABASE_URL=http://127.0.0.1:8080
@@ -259,7 +274,6 @@ NEW_ADMIN_PASSWORD='a-new-long-private-passphrase' npm run reset-access
    ADMIN_USERNAME=alexeir
    ADMIN_INITIAL_PASSWORD=<test password, 12+ characters>
    ENCRYPTION_KEY=<64 hex characters>
-   CRON_SECRET=<32+ characters>
    VAPID_PUBLIC_KEY=<public key>
    VAPID_PRIVATE_KEY=<private key>
    VAPID_SUBJECT=https://alexeirojas.com/admin/
@@ -267,7 +281,6 @@ NEW_ADMIN_PASSWORD='a-new-long-private-passphrase' npm run reset-access
    NODE_ENV=production
    ```
 
-   `wrangler dev` runs in local-demo mode (`NODE_ENV` is compiled as `development`), so the local origin is allowed for browser testing. Production deploys compile `NODE_ENV` as `production`.
 3. Run `npm run dev:cloudflare` → `http://127.0.0.1:8787/`.
 4. Trigger the scheduled job locally: `curl http://127.0.0.1:8787/cdn-cgi/local/scheduled`.
 5. Check headers: `/admin/` should return `Cache-Control: no-cache`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and the admin CSP; `/admin/sw.js` should return `Cache-Control: no-cache, no-store, must-revalidate` with `Service-Worker-Allowed: /admin/`.

@@ -14,7 +14,7 @@ Public portfolio, speaking & mentoring website (`/`), paired with **Rojas Admin*
 | **Backend API (`/api/*`)** | **Express inside the Worker** | Handles form submissions and authenticated CRM actions. Instant push notifications run after the response through Cloudflare `ctx.waitUntil()`. |
 | **Database** | **Turso (libSQL)** | Stateless HTTPS SQL (`@libsql/client`), never auto-pauses after 7 idle days on the free tier, and uses local `file:data/rojas.db` in dev/tests with zero Docker setup. |
 
-The previous Vercel serverless entry (`api/index.js`, `vercel.json`) is still included as an optional fallback, but the Cloudflare Worker is the primary deployment for `alexeirojas.com`.
+Vercel is not needed. The old Vercel serverless entry (`api/index.js`, `vercel.json`) is kept only as an optional fallback; the Cloudflare Worker is the deployment for `alexeirojas.com`.
 
 ---
 
@@ -33,7 +33,7 @@ npm run dev          # Starts http://localhost:3000/ and /admin/
 - **Local dev login:** username `alexeir` and the password in your local `.env` (`ADMIN_INITIAL_PASSWORD`; a fresh `npm run setup` uses `password`, which is blocked in production)
 - **Seed fictional sample enquiries (while dev server runs):** `npm run seed:demo`
 - **Change a local password:** `NEW_ADMIN_PASSWORD='your-new-password-14+-chars' npm run reset-access`
-- **Syntax check & integration suite (27 tests):** `npm run check && npm test` *(if your local `.env` has an `APP_ORIGIN`, run tests with `APP_ORIGIN= npm test`)*
+- **Syntax check & integration suite (29 tests):** `npm run check && npm test` *(if your local `.env` has an `APP_ORIGIN`, run tests with `APP_ORIGIN= npm test`)*
 - **Run the Cloudflare Worker locally:** `npm run dev:cloudflare` (needs a gitignored `.dev.vars`, see [DEPLOYMENT.md](DEPLOYMENT.md))
 - **Deploy to Cloudflare:** `npm run deploy` (or connect the repo with Workers Builds)
 
@@ -64,7 +64,7 @@ npm run dev          # Starts http://localhost:3000/ and /admin/
 │   └── index.js              Optional Vercel serverless entry point (/api/* only)
 ├── scripts/
 │   ├── setup.js              One-command local .env & VAPID key generator
-│   ├── generate-secrets.js   Generates ENCRYPTION_KEY, CRON_SECRET, and VAPID key pair
+│   ├── generate-secrets.js   Generates ENCRYPTION_KEY and the VAPID key pair
 │   ├── seed-demo.js          Optional local sample enquiries
 │   ├── backup.js             Portable transactional JSON snapshot
 │   ├── restore.js            Safe disaster-recovery restore
