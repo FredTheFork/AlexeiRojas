@@ -142,6 +142,33 @@ export function init() {
   });
 }
 
+const BOOTSTRAP_MARKER = 'admin_bootstrap_done';
+const validInitialPassword = value => Boolean(value) && value.length >= 12 && value.toLowerCase() !== 'password';
+
+async function applyOneTimePasswordSync() {
+  if (cleanEnv('ADMIN_PASSWORD_SYNC') !== 'true') return false;
+  const done = await one('SELECT value FROM settings WHERE key=?', [BOOTSTRAP_MARKER]);
+  if (done?.value === '1') return false;
+  const password = cleanEnv('ADMIN_INITIAL_PASSWORD');
+  if (!validInitialPassword(password)) {
+    console.error('admin_password_sync_skipped', 'ADMIN_INITIAL_PASSWORD is missing, shorter than 12 characters, or "password".');
+    return false;
+  }
+  await atomic(async tx => {
+    await tx.execute({
+      sql: "UPDATE admins SET username=?,password_hash=?,mfa_secret=NULL,mfa_pending=NULL,mfa_step=-1,recovery_hashes='[]' WHERE id=1",
+      args: [cleanEnv('ADMIN_USERNAME') || 'alexeir', passwordHash(password)],
+    });
+    await tx.execute('DELETE FROM sessions');
+    await tx.execute('UPDATE subscriptions SET enabled=0');
+    await tx.execute({
+      sql: 'INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      args: [BOOTSTRAP_MARKER, '1'],
+    });
+  });
+  return true;
+}
+
 async function migrate() {
   const issues = configIssues();
   if (issues.length) {
@@ -153,7 +180,10 @@ async function migrate() {
       const state = await one(
         "SELECT (SELECT value FROM settings WHERE key='schema_version') AS v, (SELECT count(*) FROM admins WHERE id=1) AS has_admin"
       );
-      if (state && state.v === SCHEMA_VERSION && Number(state.has_admin) === 1) return;
+      if (state && state.v === SCHEMA_VERSION && Number(state.has_admin) === 1) {
+        await applyOneTimePasswordSync();
+        return;
+      }
     } catch (probeErr) {
       const msg = String(probeErr?.message || '');
       if (/401|403|unauthori|forbidden|jwt|token|invalid url|enotfound|fetch failed/i.test(msg)) {
@@ -185,7 +215,7 @@ async function migrate() {
     if (!existingAdmin) {
       const production = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
       const initialPass = cleanEnv('ADMIN_INITIAL_PASSWORD');
-      if (production && (!initialPass || initialPass.length < 12 || initialPass.toLowerCase() === 'password')) {
+      if (production && !validInitialPassword(initialPass)) {
         throw configError('Set ADMIN_INITIAL_PASSWORD (at least 12 characters, not "password") in your hosting environment variables and redeploy.');
       }
       await run('INSERT OR IGNORE INTO admins(id,username,password_hash,created_at) VALUES(1,?,?,?)', [
@@ -193,6 +223,9 @@ async function migrate() {
         passwordHash(initialPass || 'password'),
         Date.now(),
       ]);
+      await run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [BOOTSTRAP_MARKER, '1']);
+    } else {
+      await applyOneTimePasswordSync();
     }
   } catch (err) {
     if (err?.status) throw err;

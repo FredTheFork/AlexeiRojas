@@ -189,7 +189,15 @@ Test on `https://alexeirojas.com`, not on the Worker's `*.workers.dev` URL: logi
 
 ### If login is rejected (existing database has an old password)
 
-`ADMIN_INITIAL_PASSWORD` only seeds a **brand-new empty** database. If your Turso database already has an owner row with an older password, reset it from your computer with the database credentials and encryption key (use the same `ENCRYPTION_KEY` as the Worker):
+`ADMIN_INITIAL_PASSWORD` seeds a **brand-new empty** database. It does not change an existing owner row by itself. To apply the current `ADMIN_INITIAL_PASSWORD` secret to an existing database **once**, add this line under `[vars]` in `wrangler.toml` and deploy:
+
+```toml
+ADMIN_PASSWORD_SYNC = "true"
+```
+
+On the next start, the Worker updates the owner username and password to `ADMIN_USERNAME` and `ADMIN_INITIAL_PASSWORD`, clears two-step verification, signs out all sessions, disables push devices, and writes the setting `admin_bootstrap_done`. It never runs again for that database, so later password changes in the admin stay in place. The `ADMIN_INITIAL_PASSWORD` secret must be at least 12 characters and not `password`; if it is missing or weak, the sync is skipped and a warning is logged. Remove `ADMIN_PASSWORD_SYNC` after the reset (or leave it off for new databases). Re-enable two-step verification in Settings after you sign in.
+
+Alternatively, reset from your computer with the database credentials and encryption key (use the same `ENCRYPTION_KEY` as the Worker):
 
 ```sh
 TURSO_DATABASE_URL='libsql://...' \

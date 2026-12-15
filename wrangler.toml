@@ -27,3 +27,5 @@ APP_ORIGIN = "https://alexeirojas.com,https://www.alexeirojas.com"
 VAPID_SUBJECT = "https://alexeirojas.com/admin/"
 # Status label only; the real schedule is the cron trigger above.
 SCHEDULED_WORKER = "true"
+# Temporary one-time sync: apply ADMIN_INITIAL_PASSWORD to the existing owner row.
+ADMIN_PASSWORD_SYNC = "true"
