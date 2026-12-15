@@ -1,4 +1,4 @@
-const CACHE='rojas-shell-v9';
+const CACHE='rojas-shell-v11';
 const SHELL=['/admin/','/admin/index.html','/admin/style.css','/admin/app.js','/admin/assets/body.ttf','/admin/assets/body-semibold.ttf','/admin/assets/body-bold.ttf','/admin/assets/display.ttf','/admin/assets/number.ttf','/admin/assets/icon-192.png','/admin/assets/icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL))));
 self.addEventListener('message',e=>{if(e.data?.type==='ACTIVATE_UPDATE')self.skipWaiting();});
@@ -15,7 +15,7 @@ self.addEventListener('push',e=>e.waitUntil((async()=>{
  const url=typeof data.url==='string'&&data.url.startsWith('/admin/')?data.url:'/admin/';
  const match=url.match(/[?&]enquiry=([^&#]+)/),enquiryId=match?decodeURIComponent(match[1]):null;
  const title=data.title||'Rojas Admin',body=data.body||'Open your private office for an update.';
- await self.registration.showNotification(title,{body,icon:'/admin/assets/icon-192.png',badge:'/admin/assets/icon-192.png',tag:data.tag||data.id||'rojas-update',renotify:false,data:{url,enquiryId}});
+ try{await self.registration.showNotification(title,{body,icon:'/admin/assets/icon-192.png',badge:'/admin/assets/icon-192.png',tag:data.tag||data.id||'rojas-update',renotify:false,data:{url,enquiryId}});}catch{}
  for(const w of await adminWindows())w.postMessage({type:'PUSH',title,body,enquiryId,url});
  try{const r=await fetch('/api/admin/badge',{cache:'no-store'});if(r.ok){const {unread}=await r.json();if(self.navigator.setAppBadge)await self.navigator.setAppBadge(unread);}}catch{}
 })()));

@@ -148,7 +148,7 @@ app.post('/api/enquiries',wrap(async(req,res)=>{
   const body=preview?`${who}: ${preview.length>140?preview.slice(0,137)+'…':preview}`:`${who} sent an enquiry from the website.`;
   await queueEvent(tx,{key:`new:${id}`,enquiryId:id,title:`New ${category.toLowerCase()} enquiry`,body,notify:prefs.newEnquiries});
  });
- res.status(201).json({ok:true,id:savedId});background();
+ res.status(201).json({ok:true,id:savedId});background(true);
 }));
 app.get('/api/admin/enquiries',protectedRoute(async(req,res)=>{
  const q=z.object({q:z.string().max(200).default(''),category:z.string().max(50).default('all'),view:z.enum(['all','new','attention','upcoming','archived','closed']).default('all'),cursor:z.coerce.number().int().min(0).default(0)}).parse(req.query);
@@ -248,9 +248,10 @@ app.post('/api/admin/push/subscribe',protectedRoute(async(req,res)=>{
  const {subscription,label}=z.object({subscription:z.object({endpoint:z.url().max(2000),expirationTime:z.number().nullable().optional(),keys:z.object({p256dh:z.string().min(50).max(250),auth:z.string().min(10).max(100)})}),label:z.string().min(1).max(100)}).parse(req.body);
  // Restrict to real browser push services; do not let user-supplied endpoints become SSRF.
  const url=new URL(subscription.endpoint);if(url.protocol!=='https:'||url.port||url.username||url.password||!['fcm.googleapis.com','updates.push.services.mozilla.com','web.push.apple.com'].some(h=>url.hostname===h||url.hostname.endsWith('.'+h)))throw fail(400,'Unrecognised browser push endpoint.');
- await run('INSERT INTO subscriptions(id,endpoint,payload,label,created_at,session_id) VALUES(?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET payload=excluded.payload,label=excluded.label,enabled=1,session_id=excluded.session_id,last_error=NULL',[token(),subscription.endpoint,JSON.stringify(subscription),label,Date.now(),req.session.id]);res.json({ok:true});
+ await run('INSERT INTO subscriptions(id,endpoint,payload,label,created_at,session_id) VALUES(?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET payload=excluded.payload,label=excluded.label,enabled=1,session_id=excluded.session_id,last_error=NULL',[token(),subscription.endpoint,JSON.stringify(subscription),label,Date.now(),req.session.id]);await run('UPDATE subscriptions SET enabled=0 WHERE session_id=? AND endpoint!=?',[req.session.id,subscription.endpoint]);res.json({ok:true});
 }));
 app.delete('/api/admin/push/:id',protectedRoute(async(req,res)=>{await run('UPDATE subscriptions SET enabled=0 WHERE id=?',[req.params.id]);res.json({ok:true});}));
+app.get('/api/admin/push/status',protectedRoute(async(req,res)=>{const {endpoint}=z.object({endpoint:z.url().max(2000)}).parse(req.query);const row=await one('SELECT enabled FROM subscriptions WHERE endpoint=?',[endpoint]);res.json({enabled:!!row?.enabled});}));
 app.post('/api/admin/push/test',protectedRoute(async(req,res)=>{const enabled=await one('SELECT count(*) AS n FROM subscriptions WHERE enabled=1');if(!enabled.n)throw fail(400,'Enable notifications on this device first.');await atomic(tx=>queueEvent(tx,{key:`test:${token()}`,title:'You’re all set, Alexéi',body:'Test notification from Rojas Admin.',kind:'test'}));res.json({ok:true,message:'Test queued. Check your device notifications.'});background();}));
 app.get('/api/admin/jobs',protectedRoute(async(req,res)=>{res.json((await run('SELECT id,state,attempts,last_error,created_at,completed_at FROM jobs ORDER BY created_at DESC LIMIT 100')).rows);}));
 app.post('/api/admin/jobs/retry',protectedRoute(async(req,res)=>{await run("UPDATE jobs SET state='pending',attempts=0,available_at=? WHERE state='failed'",[Date.now()]);res.json({ok:true});background();}));

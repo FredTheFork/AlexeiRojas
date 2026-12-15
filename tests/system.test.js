@@ -142,6 +142,8 @@ test('new website enquiries notify every enabled device with useful details and 
  assert.equal(row.status,200);assert.equal(row.data.name,'Ada Lovelace');
  const bad=await request('/api/enquiries',{method:'POST',auth:false,body:{submissionId:randomUUID(),type:'contact',fields:{name:'',email:'x@example.com',cat:'General',msg:'Hi'}}});
  assert.equal(bad.status,400);assert.equal(bad.data.error,'Please complete your name.');
+ assert.equal((await request('/api/admin/push/status?endpoint='+encodeURIComponent(sub.endpoint))).data.enabled,true);
+ await run('DELETE FROM subscriptions WHERE endpoint=?',[sub.endpoint]);
  assert.equal((await request('/api/admin/enquiries/'+created.data.id,{method:'DELETE',body:{confirmation:'DELETE'}})).status,200);
 });
 

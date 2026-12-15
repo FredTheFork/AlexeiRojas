@@ -107,7 +107,7 @@ async function loadDetail(id){
  const request=++state.requestId;let e=await api('/admin/enquiries/'+encodeURIComponent(id));if(request!==state.requestId||current().id!==id)return;
  if(e.unread){try{e={...e,...await api('/admin/enquiries/'+encodeURIComponent(id),{method:'PATCH',body:{version:e.version,unread:false}})};}catch(err){if(err.status!==409)throw err;}}
  if(state.draftFor!==e.id)state.noteDraft='';state.draftFor=e.id;state.detail=e;renderDetail();if($('#sync-text'))$('#sync-text').textContent='Synced just now';
- api('/admin/badge').then(data=>{state.counts.unread=data.unread;updateCounts();}).catch(()=>{});
+ refreshBadge().catch(()=>{});
 }
 
 function renderDetail(){
@@ -154,8 +154,14 @@ async function loadSettings(){
  if(current().page!=='settings'||current().id)return;
  const s=state.settings,n=notificationSupport();
  const perm=n.permission==='granted'?'Allowed':n.permission==='denied'?'Blocked in device settings':'Not enabled';
- let deviceOn=false;try{const reg=state.reg||(n.supported?await navigator.serviceWorker.ready:null);deviceOn=!!await reg?.pushManager?.getSubscription();}catch{}
- $('#main').innerHTML=`${heading('Private office','Settings.','Notifications, account and your data.')}<div class="settings-grid"><section class="panel"><div class="panel-header"><h2>Notifications</h2>${icon('bell')}</div><p>Get a private alert when a new enquiry arrives or a follow-up is due.</p>${n.installed?'<div class="notice success">'+icon('check')+'<div><strong>Installed app</strong>You’re using Rojas Admin from your Home Screen.</div></div>':''}${n.ios&&!n.installed?'<div class="notice warning"><div><strong>Add to your Home Screen first</strong>In Safari, tap Share, then “Add to Home Screen”. Open the installed app to enable notifications.</div></div>':''}<div class="health-line"><span>Device permission</span><b>${perm}</b></div><div class="health-line"><span>This device</span><b>${deviceOn?'Notifications on':'Notifications off'}</b></div>${!s.pushConfigured?'<div class="notice warning">Push keys are missing on the server. Notifications are unavailable.</div>':''}<div class="settings-cta">${btn('enable-push','Enable notifications','','bell')}${btn('test-push','Send test','secondary')}</div><p class="caption">A test only works after notifications are enabled on this device.</p></section><section class="panel"><div class="panel-header"><h2>Account &amp; data</h2>${icon('lock')}</div><div class="health-line"><span>Username</span><b>${escape(state.me.username)}</b></div><p>Your enquiries and notes stay private on the server. Export a copy at any time.</p>${state.me.localDemo?'<div class="notice warning"><div><strong>Local test workspace</strong>The starter password is for testing only.</div></div>':''}${s.failedJobs?'<div class="notice warning">Some push notifications failed to send.</div>':''}<div class="settings-cta">${btn('change-password','Change password','secondary')}<a class="btn secondary" href="/api/admin/export" download>${icon('download')} Export enquiries</a></div><div class="rule"></div><div class="settings-cta">${btn('logout','Sign out','secondary small','logout')}</div></section></div>`;
+ let deviceOn=false;try{const reg=await activeRegistration();const sub=reg?await reg.pushManager.getSubscription():null;if(sub)deviceOn=!!(await api('/admin/push/status?endpoint='+encodeURIComponent(sub.endpoint))).enabled;}catch{}
+ $('#main').innerHTML=`${heading('Private office','Settings.','Notifications, account and your data.')}<div class="settings-grid"><section class="panel"><div class="panel-header"><h2>Notifications</h2>${icon('bell')}</div><p>Get a private alert when a new enquiry arrives or a follow-up is due.</p>${n.installed?'<div class="notice success">'+icon('check')+'<div><strong>Installed app</strong>You’re using Rojas Admin from your Home Screen.</div></div>':''}${n.ios&&!n.installed?'<div class="notice warning"><div><strong>Add to your Home Screen first</strong>In Safari, tap Share, then “Add to Home Screen”. Open the installed app to enable notifications.</div></div>':''}<div class="health-line"><span>Device permission</span><b>${perm}</b></div><div class="health-line"><span>This device</span><b>${deviceOn?'Notifications on':'Notifications off'}</b></div>${!s.pushConfigured?'<div class="notice warning">Push keys are missing on the server. Notifications are unavailable.</div>':''}<div class="settings-cta">${deviceOn?btn('test-push','Send test','secondary'):btn('enable-push','Enable notifications','','bell')+btn('test-push','Send test','secondary')}</div><p class="caption">${deviceOn?'This device is ready. Send a test to check your phone settings.':'A test only works after notifications are enabled on this device.'}</p></section><section class="panel"><div class="panel-header"><h2>Account &amp; data</h2>${icon('lock')}</div><div class="health-line"><span>Username</span><b>${escape(state.me.username)}</b></div><p>Your enquiries and notes stay private on the server. Export a copy at any time.</p>${state.me.localDemo?'<div class="notice warning"><div><strong>Local test workspace</strong>The starter password is for testing only.</div></div>':''}${s.failedJobs?'<div class="notice warning">Some push notifications failed to send.</div>':''}<div class="settings-cta">${btn('change-password','Change password','secondary')}<a class="btn secondary" href="/api/admin/export" download>${icon('download')} Export enquiries</a></div><div class="rule"></div><div class="settings-cta">${btn('logout','Sign out','secondary small','logout')}</div></section></div>`;
+}
+
+async function activeRegistration(){
+ if(state.reg?.active)return state.reg;
+ if(!('serviceWorker'in navigator))return null;
+ try{const reg=await Promise.race([navigator.serviceWorker.ready,new Promise(r=>setTimeout(()=>r(null),4000))]);const found=reg||await navigator.serviceWorker.getRegistration();if(found?.active){state.reg=found;return found;}return null;}catch{return null;}
 }
 
 async function enablePush(){
@@ -165,12 +171,13 @@ async function enablePush(){
  if(!n.supported)throw new Error('Notifications are not available in this browser.');
  if(n.permission==='denied')throw new Error('Notifications are blocked for Rojas Admin in your device settings.');
  if(!state.settings?.publicKey)throw new Error('Push keys are missing on the server.');
- if(!state.reg){try{state.reg=await navigator.serviceWorker.ready;}catch{}}
- if(!state.reg?.active)throw new Error('The app is still preparing. Wait a moment, then try again.');
+ if(n.permission==='default'){const allowed=await Notification.requestPermission();if(allowed!=='granted')throw new Error('Notifications were not allowed on this device.');}
+ const reg=await activeRegistration();
+ if(!reg)throw new Error('The app is still preparing. Wait a moment, then try again.');
  const key=Uint8Array.from(atob(state.settings.publicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
- let subscription=await state.reg.pushManager.getSubscription();
- if(subscription){const held=subscription.options?.applicationServerKey?new Uint8Array(subscription.options.applicationServerKey):null;const same=held&&held.length===key.length&&held.every((b,i)=>b===key[i]);if(!same){await subscription.unsubscribe();subscription=null;}}
- if(!subscription)subscription=await state.reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+ const old=await reg.pushManager.getSubscription();
+ if(old)await old.unsubscribe().catch(()=>{});
+ const subscription=await Promise.race([reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key}),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Could not reach the notification service. Check your connection and try again.')),25000))]);
  await api('/admin/push/subscribe',{method:'POST',body:{subscription:subscription.toJSON(),label:n.ios?'Alexéi’s iPhone':/Android/.test(navigator.userAgent)?'Android phone':'Desktop browser'}});
  toast('This device is connected. Send a test notification next.');
  await loadSettings();
@@ -192,7 +199,7 @@ window.addEventListener('offline',updateConnection);
 window.addEventListener('popstate',()=>{if(state.noteDraft.trim()&&!confirm('Discard your unsaved private note?')){history.pushState(null,'',state.lastUrl);return;}state.noteDraft='';state.draftFor=null;if(state.me){renderShell();route();}});
 window.addEventListener('beforeunload',e=>{if(state.noteDraft.trim()){e.preventDefault();e.returnValue='';}});
 window.addEventListener('pageshow',()=>{if(state.me)api('/auth/me').catch(()=>{});});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.me){api('/auth/me').then(()=>{if(!current().id&&current().page!=='settings')return loadInbox();return api('/admin/badge').then(d=>{state.counts.unread=d.unread;updateCounts();});}).catch(()=>{});}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.me){api('/auth/me').then(()=>{if(!current().id&&current().page!=='settings')return loadInbox();return refreshBadge();}).catch(()=>{});}});
 
 document.addEventListener('click',async event=>{
  const nav=event.target.closest('[data-nav]');if(nav){event.preventDefault();navigate(nav.dataset.nav);return;}
@@ -209,7 +216,7 @@ document.addEventListener('click',async event=>{
    case 'refresh-inbox':await loadInbox();toast('Inbox updated.');break;
    case 'new-client':newClientDialog();break;
    case 'load-more':await loadInbox(false,true);break;
-   case 'enable-push':await enablePush();break;
+   case 'enable-push':{const label=action.innerHTML;action.disabled=true;action.textContent='Connecting…';try{await enablePush();}finally{if(action.isConnected){action.disabled=false;action.innerHTML=label;}}break;}
    case 'test-push':await api('/admin/push/test',{method:'POST',body:{}});toast('Test queued. Check your device—not just this message.');break;
    case 'followup':followupDialog();break;
    case 'clear-followup':await patchDetail({followUp:null},'Follow-up cleared.');break;
@@ -240,8 +247,18 @@ document.addEventListener('submit',async event=>{
 });
 
 function updateCounts(){document.querySelectorAll('[data-nav="inbox"] .nav-count').forEach(el=>{el.textContent=state.counts.unread||'';});if(navigator.setAppBadge)navigator.setAppBadge(Number(state.counts.unread)||0).catch(()=>{});}
-function startRefresh(){clearInterval(window.refreshTimer);window.refreshTimer=setInterval(()=>{if(document.hidden||!navigator.onLine||!state.me||state.loading)return;const c=current();if(!c.id&&c.page!=='settings'){loadInbox().catch(()=>{if($('#sync-text'))$('#sync-text').textContent='Sync paused';});return;}api('/admin/badge').then(d=>{state.counts.unread=d.unread;updateCounts();}).catch(()=>{});},20000);}
-if('serviceWorker'in navigator)navigator.serviceWorker.addEventListener('message',event=>{const data=event.data;if(!data||!state.me)return;if(data.type==='PUSH'){if(data.title)toast(data.body?`${data.title} — ${data.body}`:data.title);api('/admin/badge').then(d=>{state.counts.unread=d.unread;updateCounts();}).catch(()=>{});if(!document.hidden&&!current().id&&current().page!=='settings'&&!state.loading)loadInbox().catch(()=>{});}if(data.type==='OPEN_ENQUIRY'&&data.enquiryId){if(state.noteDraft.trim()&&!confirm('Discard your unsaved private note?'))return;navigate('inbox',data.enquiryId);}});
-// A notification tap that wakes the app before sign-in keeps the enquiry link for after login.
-if('serviceWorker'in navigator)navigator.serviceWorker.addEventListener('message',event=>{const data=event.data;if(data?.type==='OPEN_ENQUIRY'&&data.enquiryId&&!state.me)history.replaceState(null,'','/admin/?enquiry='+encodeURIComponent(data.enquiryId));});
+function refreshBadge(){return api('/admin/badge').then(d=>{state.counts.unread=d.unread;updateCounts();});}
+function startRefresh(){clearInterval(window.refreshTimer);window.refreshTimer=setInterval(()=>{if(document.hidden||!navigator.onLine||!state.me||state.loading)return;const c=current();if(!c.id&&c.page!=='settings'){loadInbox().catch(()=>{if($('#sync-text'))$('#sync-text').textContent='Sync paused';});return;}refreshBadge().catch(()=>{});},20000);}
+if('serviceWorker'in navigator)navigator.serviceWorker.addEventListener('message',event=>{const data=event.data;if(!data)return;
+ if(data.type==='OPEN_ENQUIRY'&&data.enquiryId){
+  if(!state.me){history.replaceState(null,'','/admin/?enquiry='+encodeURIComponent(data.enquiryId));return;}
+  if(state.noteDraft.trim()&&!confirm('Discard your unsaved private note?'))return;
+  navigate('inbox',data.enquiryId);return;
+ }
+ if(data.type==='PUSH'&&state.me){
+  if(data.title)toast(data.body?`${data.title} — ${data.body}`:data.title);
+  refreshBadge().catch(()=>{});
+  if(!document.hidden&&!current().id&&current().page!=='settings'&&!state.loading)loadInbox().catch(()=>{});
+ }
+});
 (async()=>{registerWorker();try{state.me=await api('/auth/me');renderShell();await route();startRefresh();}catch(e){if(!state.me)renderLogin(e.status===401?'':e.status===503?e.message:navigator.onLine?'Unable to reach your workspace. Please try again.':'You’re offline. Reconnect to sign in.');}})();
