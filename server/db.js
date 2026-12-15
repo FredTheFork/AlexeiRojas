@@ -147,13 +147,14 @@ const validInitialPassword = value => Boolean(value) && value.length >= 12 && va
 
 async function applyOneTimePasswordSync() {
   if (cleanEnv('ADMIN_PASSWORD_SYNC') !== 'true') return false;
-  const done = await one('SELECT value FROM settings WHERE key=?', [BOOTSTRAP_MARKER]);
-  if (done?.value === '1') return false;
   const password = cleanEnv('ADMIN_INITIAL_PASSWORD');
   if (!validInitialPassword(password)) {
     console.error('admin_password_sync_skipped', 'ADMIN_INITIAL_PASSWORD is missing, shorter than 12 characters, or "password".');
     return false;
   }
+  const done = await one('SELECT value FROM settings WHERE key=?', [BOOTSTRAP_MARKER]);
+  // Older databases used the fixed value '1'; keep that as "already applied".
+  if (done?.value && (!done.value.includes(':') || checkPassword(password, done.value))) return false;
   await atomic(async tx => {
     await tx.execute({
       sql: "UPDATE admins SET username=?,password_hash=?,mfa_secret=NULL,mfa_pending=NULL,mfa_step=-1,recovery_hashes='[]' WHERE id=1",
@@ -163,7 +164,7 @@ async function applyOneTimePasswordSync() {
     await tx.execute('UPDATE subscriptions SET enabled=0');
     await tx.execute({
       sql: 'INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-      args: [BOOTSTRAP_MARKER, '1'],
+      args: [BOOTSTRAP_MARKER, passwordHash(password)],
     });
   });
   return true;
@@ -223,7 +224,7 @@ async function migrate() {
         passwordHash(initialPass || 'password'),
         Date.now(),
       ]);
-      await run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [BOOTSTRAP_MARKER, '1']);
+      await run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [BOOTSTRAP_MARKER, passwordHash(initialPass || 'password')]);
     } else {
       await applyOneTimePasswordSync();
     }

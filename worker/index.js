@@ -22,10 +22,6 @@ export default {
     await boot();
     const url = new URL(request.url);
     const host = url.hostname;
-    if (url.pathname === '/api/__envkeys') {
-      const names = Object.keys(env || {}).sort();
-      return Response.json({ env: names }, { headers: { 'Cache-Control': 'no-store' } });
-    }
     if (host === 'www.alexeirojas.com' || (url.protocol === 'http:' && (host === 'alexeirojas.com' || host.endsWith('.alexeirojas.com')))) {
       url.protocol = 'https:';
       if (host === 'www.alexeirojas.com') url.hostname = 'alexeirojas.com';

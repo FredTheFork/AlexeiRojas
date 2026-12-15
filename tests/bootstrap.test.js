@@ -17,7 +17,7 @@ test('ADMIN_PASSWORD_SYNC applies ADMIN_INITIAL_PASSWORD once to an existing dat
     let admin = await one('SELECT * FROM admins WHERE id=1');
     assert.equal(admin.username, 'alexeir');
     assert.equal(checkPassword('old-owner-passphrase', admin.password_hash), true);
-    assert.equal((await one('SELECT value FROM settings WHERE key=?', ['admin_bootstrap_done'])).value, '1');
+    assert.equal(checkPassword('old-owner-passphrase', (await one('SELECT value FROM settings WHERE key=?', ['admin_bootstrap_done'])).value), true);
 
     // Simulate a database created before the bootstrap marker existed, with old credentials,
     // a session, a push device and two-step verification enabled.
@@ -39,17 +39,16 @@ test('ADMIN_PASSWORD_SYNC applies ADMIN_INITIAL_PASSWORD once to an existing dat
     assert.equal(admin.recovery_hashes, '[]');
     assert.equal((await one('SELECT count(*) AS n FROM sessions')).n, 0);
     assert.equal((await one('SELECT enabled FROM subscriptions WHERE id=?', ['d'])).enabled, 0);
-    assert.equal((await one('SELECT value FROM settings WHERE key=?', ['admin_bootstrap_done'])).value, '1');
+    assert.equal(checkPassword('AlexeiRojas2026', (await one('SELECT value FROM settings WHERE key=?', ['admin_bootstrap_done'])).value), true);
 
     // A later in-app password change stays even if the schema version is upgraded while the flag is on.
     db.close();
     await run('UPDATE admins SET password_hash=? WHERE id=1', [passwordHash('in-app-changed-passphrase')]);
     await run("UPDATE settings SET value='0' WHERE key='schema_version'");
-    process.env.ADMIN_INITIAL_PASSWORD = 'another-temporary-password';
     await init();
     admin = await one('SELECT * FROM admins WHERE id=1');
     assert.equal(checkPassword('in-app-changed-passphrase', admin.password_hash), true);
-    assert.equal(checkPassword('another-temporary-password', admin.password_hash), false);
+    assert.equal(checkPassword('AlexeiRojas2026', admin.password_hash), false);
 
     // A missing or weak secret does not reset the password or consume the reset.
     db.close();
