@@ -1,6 +1,6 @@
 import { handleAsNodeRequest } from 'cloudflare:node';
 import { runtime } from '../server/runtime.js';
-import { withClientIp, applyEnv } from './request.js';
+import { withClientIp, applyEnv, fetchAsset } from './request.js';
 
 const PORT = 3000;
 let booting;
@@ -31,7 +31,7 @@ export default {
       const apiRequest = withClientIp(request);
       return runtime.run({ waitUntil: promise => ctx.waitUntil(promise) }, () => handleAsNodeRequest(PORT, apiRequest));
     }
-    return env.ASSETS.fetch(request);
+    return fetchAsset(request, env.ASSETS);
   },
   async scheduled(controller, env, ctx) {
     applyEnv(env);

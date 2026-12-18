@@ -4,6 +4,7 @@
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+  Accept-Ranges: bytes
 
 /admin/assets/*
   Cache-Control: public, max-age=31536000, immutable

@@ -201,8 +201,13 @@ test('public HTML is lightweight, pre-rendered and serves immutable optimized me
  assert.ok(html.length<65000,`Expected lightweight HTML (<65KB), received ${html.length} bytes`);
  assert.ok(html.includes('Alexéi Rojas Fedorushchenko'));
  assert.ok(!html.includes('data:image/'));
+ assert.ok(html.includes('srcset="/assets/media/rojas-anim.webp" type="image/webp"'));
+ assert.ok(html.includes('srcset="/assets/media/rojas.mp4" type="video/mp4"'));
  const hero=await fetch(base+'/assets/media/hero.webp');
  assert.equal(hero.status,200);
  assert.match(hero.headers.get('cache-control')||'',/immutable/);
+ const anim=await fetch(base+'/assets/media/rojas-anim.webp');
+ assert.equal(anim.status,200);
+ assert.match(anim.headers.get('cache-control')||'',/immutable/);
 });
 
